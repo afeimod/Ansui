@@ -1,0 +1,13 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'com.ansui.launcher'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.ansui.launcher'
+        minSdk 26
+        targetSdk 33
+        versionCode 6
+        versionName '1.5.0'
+    }
+}

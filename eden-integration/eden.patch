@@ -1,0 +1,299 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 9ae864b0d7..5a17f4d7b8 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -305,7 +305,8 @@ if(EXISTS ${PROJECT_SOURCE_DIR}/hooks/pre-commit AND NOT EXISTS ${PROJECT_SOURCE
+     endif()
+ endif()
+ 
+-if (ARCHITECTURE_arm64 AND (ANDROID OR LINUX))
++option(YUZU_ENABLE_NCE "Enable Native Code Execution on supported ARM64 hosts" ON)
++if (ARCHITECTURE_arm64 AND (ANDROID OR LINUX) AND YUZU_ENABLE_NCE)
+     set(HAS_NCE 1)
+     add_compile_definitions(HAS_NCE=1)
+ endif()
+diff --git a/src/android/app/build.gradle.kts b/src/android/app/build.gradle.kts
+index 984414a004..63f2ad4f23 100644
+--- a/src/android/app/build.gradle.kts
++++ b/src/android/app/build.gradle.kts
+@@ -181,6 +181,24 @@ android {
+     // this should be "Eden <flavorName>"
+     flavorDimensions.add("version")
+     productFlavors {
++        create("ansui") {
++            dimension = "version"
++            applicationId = "com.ansui.launcher"
++            minSdk = 33
++            versionCode = 7
++            versionName = "2.0.0-eden"
++            externalNativeBuild {
++                cmake {
++                    arguments.add("-DYUZU_DOWNLOAD_ANDROID_VVL=OFF")
++                    if (providers.gradleProperty("edenDisableNce").orNull == "true") {
++                        arguments.add("-DYUZU_ENABLE_NCE=OFF")
++                    }
++                }
++            }
++            manifestPlaceholders += mapOf("appNameBase" to "Ansui 掌机启动器")
++            resValue("string", "app_name_suffixed", "Ansui 掌机启动器")
++            ndk { abiFilters += listOf("arm64-v8a") }
++        }
+         create("mainline") {
+             manifestPlaceholders += mapOf("appNameBase" to "Eden")
+             dimension = "version"
+@@ -385,6 +403,14 @@ fun getGitVersion(): String {
+     return versionName.ifEmpty { "0.0" }
+ }
+ 
++// CMake copies the pinned SDL3 Java sources. On a clean assemble the Kotlin
++// compiler must wait for configuration instead of racing that copy operation.
++tasks.configureEach {
++    if (name.startsWith("compileAnsui") && name.endsWith("Kotlin")) {
++        mustRunAfter(tasks.matching { it.name.startsWith("configureCMake") })
++    }
++}
++
+ afterEvaluate {
+     val artifactsDir = layout.projectDirectory.dir("${edenDir}/artifacts")
+     val outputsDir = layout.buildDirectory.dir("outputs").get()
+diff --git a/src/android/app/src/main/AndroidManifest.xml b/src/android/app/src/main/AndroidManifest.xml
+index 3ad3f1cc58..7ceb36510b 100644
+--- a/src/android/app/src/main/AndroidManifest.xml
++++ b/src/android/app/src/main/AndroidManifest.xml
+@@ -18,6 +18,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
+     <uses-feature android:name="android.software.leanback" android:required="false" />
+     <uses-feature android:name="android.hardware.vulkan.version" android:version="0x401000" android:required="true" />
+ 
++    <queries><intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent></queries>
++    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
++    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO"/>
+     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+     <uses-permission android:name="android.permission.INTERNET" />
+     <uses-permission android:name="android.permission.NFC" />
+@@ -36,8 +39,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
+     <application
+         android:name="org.yuzu.yuzu_emu.YuzuApplication"
+         android:label="${appNameBase}${appNameSuffix}"
+-        android:icon="@mipmap/ic_launcher"
+-        android:roundIcon="@mipmap/ic_launcher_round"
++        android:icon="@drawable/ic_launcher"
++        android:roundIcon="@drawable/ic_launcher"
+         android:allowBackup="true"
+         android:hasFragileUserData="false"
+         android:supportsRtl="true"
+@@ -55,16 +58,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
+         <meta-data android:name="com.oneplus.gamespace.gamebooster" android:value="true" />
+         <meta-data android:name="android.game_mode_config" android:resource="@xml/game_mode_config" />
+ 
+-        <activity
+-            android:name="org.yuzu.yuzu_emu.ui.main.MainActivity"
++        <activity android:name="com.ansui.launcher.AnsuiEdenActivity" android:exported="true" android:screenOrientation="sensorLandscape" android:configChanges="orientation|screenSize|keyboardHidden" android:theme="@android:style/Theme.Material.Light.NoActionBar">
++            <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
++            <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.HOME"/><category android:name="android.intent.category.DEFAULT"/></intent-filter>
++        </activity>
++
++        <activity android:name="org.yuzu.yuzu_emu.ui.main.MainActivity"
+             android:exported="true"
+             android:theme="@style/Theme.Yuzu.Splash.Main">
+             <intent-filter>
+                 <action android:name="com.miui.gamecenter.GAME_BOOSTER_LAUNCH"/>
+                 <action android:name="android.intent.action.MAIN" />
+-                <category android:name="android.intent.category.LAUNCHER" />
+                 <category android:name="android.intent.category.GAME" />
+-                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+             </intent-filter>
+         </activity>
+ 
+diff --git a/src/android/app/src/main/java/org/yuzu/yuzu_emu/features/input/NativeInput.kt b/src/android/app/src/main/java/org/yuzu/yuzu_emu/features/input/NativeInput.kt
+index 15d7763114..3e6dc973d9 100644
+--- a/src/android/app/src/main/java/org/yuzu/yuzu_emu/features/input/NativeInput.kt
++++ b/src/android/app/src/main/java/org/yuzu/yuzu_emu/features/input/NativeInput.kt
+@@ -406,6 +406,14 @@ object NativeInput {
+         connectControllersImpl(connectedControllers.toBooleanArray())
+     }
+ 
++    /** Connect player one for touch input without changing players two through eight. */
++    fun ensurePlayerOneConnected() {
++        if (!getIsConnected(0)) {
++            // JNI processes only array entries supplied, so length one changes player one only.
++            connectControllersImpl(booleanArrayOf(true))
++        }
++    }
++
+     private external fun connectControllersImpl(connected: BooleanArray)
+ 
+     /**
+diff --git a/src/android/app/src/main/java/org/yuzu/yuzu_emu/fragments/EmulationFragment.kt b/src/android/app/src/main/java/org/yuzu/yuzu_emu/fragments/EmulationFragment.kt
+index 61a62774c8..fb38421945 100644
+--- a/src/android/app/src/main/java/org/yuzu/yuzu_emu/fragments/EmulationFragment.kt
++++ b/src/android/app/src/main/java/org/yuzu/yuzu_emu/fragments/EmulationFragment.kt
+@@ -131,6 +131,8 @@ class EmulationFragment : Fragment(), SurfaceHolder.Callback {
+     private var overlayHiddenByPhysicalController = false
+ 
+     private var _binding: FragmentEmulationBinding? = null
++    private var ansuiOverlay: com.ansui.launcher.EdenControllerView? = null
++    private val ansuiMode: Boolean get() = activity?.intent?.getBooleanExtra("ansuiController", false) == true
+ 
+     private val binding get() = _binding!!
+ 
+@@ -750,10 +752,22 @@ class EmulationFragment : Fragment(), SurfaceHolder.Callback {
+         onPhysicalControllerStateChanged(InputHandler.androidControllers.isNotEmpty())
+ 
+         binding.surfaceEmulation.holder.addCallback(this)
++        if (ansuiMode) {
++            binding.surfaceInputOverlay.ansuiController = true
++            binding.inGameMenu.menu.findItem(R.id.menu_overlay_controls)?.isVisible = false
++            ansuiOverlay = com.ansui.launcher.EdenControllerView(requireContext(), binding.surfaceEmulation) {
++                binding.drawerLayout.openDrawer(Gravity.LEFT)
++            }
++            (binding.emulationContainer.parent as ViewGroup).addView(ansuiOverlay,
++                ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
++            binding.emulationContainer.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updateScreenLayout() }
++            binding.emulationContainer.post { updateScreenLayout() }
++        }
+         binding.doneControlConfig.setOnClickListener { stopConfiguringControls() }
+ 
+         binding.drawerLayout.addDrawerListener(object : DrawerListener {
+             override fun onDrawerSlide(drawerView: View, slideOffset: Float) {
++                ansuiOverlay?.releaseAll()
+                 binding.surfaceInputOverlay.dispatchTouchEvent(
+                     MotionEvent.obtain(
+                         SystemClock.uptimeMillis(),
+@@ -844,10 +858,17 @@ class EmulationFragment : Fragment(), SurfaceHolder.Callback {
+                 }
+ 
+                 R.id.menu_quick_overlay -> {
+-                    val newState = !BooleanSetting.SHOW_INPUT_OVERLAY.getBoolean()
+-                    toggleOverlay(newState)
++                    if (ansuiMode) {
++                        val launcher = requireContext().getSharedPreferences("launcher", 0)
++                        ansuiOverlay?.releaseAll()
++                        launcher.edit().putBoolean("overlayVisible", !launcher.getBoolean("overlayVisible", true)).apply()
++                        ansuiOverlay?.invalidate()
++                    } else {
++                        val newState = !BooleanSetting.SHOW_INPUT_OVERLAY.getBoolean()
++                        toggleOverlay(newState)
++                        NativeConfig.saveGlobalConfig()
++                    }
+                     updateQuickOverlayMenuEntry(BooleanSetting.SHOW_INPUT_OVERLAY.getBoolean())
+-                    NativeConfig.saveGlobalConfig()
+                     true
+                 }
+ 
+@@ -1159,6 +1180,8 @@ class EmulationFragment : Fragment(), SurfaceHolder.Callback {
+         } else {
+             val shouldShowOverlay = if (args.overlayGamelessEditMode) {
+                 true
++            } else if (ansuiMode) {
++                false
+             } else {
+                 showInputOverlay && emulationViewModel.emulationStarted.value &&
+                     !hasPhysicalControllerConnected
+@@ -1393,8 +1416,13 @@ class EmulationFragment : Fragment(), SurfaceHolder.Callback {
+     private fun updateQuickOverlayMenuEntry(isVisible: Boolean) {
+         val b = _binding ?: return
+         val item = b.inGameMenu.menu.findItem(R.id.menu_quick_overlay) ?: return
++        val visible = if (ansuiMode) {
++            val launcher = requireContext().getSharedPreferences("launcher", 0)
++            item.isVisible = launcher.getBoolean("controllerless", false)
++            launcher.getBoolean("overlayVisible", true)
++        } else isVisible
+ 
+-        if (isVisible) {
++        if (visible) {
+             item.title = getString(R.string.emulation_hide_overlay)
+             item.icon = ResourcesCompat.getDrawable(
+                 resources,
+@@ -1587,6 +1615,7 @@ class EmulationFragment : Fragment(), SurfaceHolder.Callback {
+         }
+ 
+     override fun onPause() {
++        ansuiOverlay?.releaseAll()
+         if (this::emulationState.isInitialized) {
+             if (emulationState.isRunning && emulationActivity?.isInPictureInPictureMode != true) {
+                 pauseEmulationAndCaptureFrame()
+@@ -1598,6 +1627,8 @@ class EmulationFragment : Fragment(), SurfaceHolder.Callback {
+     }
+ 
+     override fun onDestroyView() {
++        ansuiOverlay?.releaseAll()
++        ansuiOverlay = null
+         super.onDestroyView()
+         startupAnimationDrawable?.stop()
+         startupAnimationDrawable = null
+@@ -1938,6 +1969,10 @@ class EmulationFragment : Fragment(), SurfaceHolder.Callback {
+ 
+     @SuppressLint("SourceLockedOrientationActivity")
+     private fun updateOrientation() {
++        if (ansuiMode) {
++            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
++            return
++        }
+         emulationActivity?.let {
+             val orientationSetting =
+                 EmulationOrientation.from(IntSetting.RENDERER_SCREEN_LAYOUT.getInt())
+@@ -1962,6 +1997,36 @@ class EmulationFragment : Fragment(), SurfaceHolder.Callback {
+ 
+     private fun updateScreenLayout() {
+         val b = _binding ?: return
++        if (ansuiMode) {
++            val surfaceParams = FrameLayout.LayoutParams(b.surfaceEmulation.layoutParams as FrameLayout.LayoutParams)
++            if (requireContext().getSharedPreferences("launcher", 0).getBoolean("controllerless", false)) {
++                surfaceParams.width = ViewGroup.LayoutParams.MATCH_PARENT
++                surfaceParams.height = ViewGroup.LayoutParams.MATCH_PARENT
++                surfaceParams.leftMargin = 0
++                surfaceParams.topMargin = 0
++            } else {
++                val width = b.emulationContainer.width
++                val height = b.emulationContainer.height
++                if (width > 0 && height > 0) {
++                    val sx = width / 1858f
++                    val sy = height / 838f
++                    surfaceParams.width = (1157 * sx).toInt()
++                    surfaceParams.height = (648 * sy).toInt()
++                    surfaceParams.leftMargin = (351 * sx).toInt()
++                    surfaceParams.topMargin = (88 * sy).toInt()
++                    surfaceParams.gravity = Gravity.TOP or Gravity.START
++                }
++            }
++            b.surfaceEmulation.setAspectRatio(null)
++            val oldParams = b.surfaceEmulation.layoutParams as FrameLayout.LayoutParams
++            if (oldParams.width != surfaceParams.width || oldParams.height != surfaceParams.height ||
++                oldParams.leftMargin != surfaceParams.leftMargin || oldParams.topMargin != surfaceParams.topMargin ||
++                oldParams.gravity != surfaceParams.gravity) {
++                b.surfaceEmulation.layoutParams = surfaceParams
++            }
++            updateOrientation()
++            return
++        }
+         val verticalAlignment =
+             EmulationVerticalAlignment.from(IntSetting.VERTICAL_ALIGNMENT.getInt())
+         val aspectRatio = when (IntSetting.RENDERER_ASPECT_RATIO.getInt()) {
+diff --git a/src/android/app/src/main/java/org/yuzu/yuzu_emu/overlay/InputOverlay.kt b/src/android/app/src/main/java/org/yuzu/yuzu_emu/overlay/InputOverlay.kt
+index 65d068c649..3d306fed23 100644
+--- a/src/android/app/src/main/java/org/yuzu/yuzu_emu/overlay/InputOverlay.kt
++++ b/src/android/app/src/main/java/org/yuzu/yuzu_emu/overlay/InputOverlay.kt
+@@ -53,6 +53,7 @@ import org.yuzu.yuzu_emu.utils.NativeConfig
+ class InputOverlay(context: Context, attrs: AttributeSet?) :
+     View(context, attrs),
+     OnTouchListener {
++    var ansuiController = false
+     private val overlayButtons: MutableSet<InputOverlayDrawableButton> = HashSet()
+     private val overlayDpads: MutableSet<InputOverlayDrawableDpad> = HashSet()
+     private val overlayJoysticks: MutableSet<InputOverlayDrawableJoystick> = HashSet()
+@@ -217,6 +218,7 @@ class InputOverlay(context: Context, attrs: AttributeSet?) :
+     }
+ 
+     override fun draw(canvas: Canvas) {
++        if (ansuiController) return
+         super.draw(canvas)
+ 
+         // Draw grid when in edit mode and snap-to-grid is enabled
+@@ -275,6 +277,7 @@ class InputOverlay(context: Context, attrs: AttributeSet?) :
+     }
+ 
+     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
++        if (ansuiController) return false
+         if (staticPreviewMode) {
+             return false
+         }

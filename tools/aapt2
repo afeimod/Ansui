@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+set -euo pipefail
+SDK_SOURCE="${ANDROID_SDK_SOURCE:-/usr/lib/android-sdk}"
+exec /usr/bin/qemu-x86_64 -L /usr/x86_64-linux-gnu "${SDK_SOURCE}/build-tools/35.0.0/aapt2" "$@"
