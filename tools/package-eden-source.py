@@ -105,6 +105,21 @@ def eden_tracked_entries(entries: dict[str, Path]) -> int:
     paths = eden_source_paths()
     for rel in paths:
         add_file(entries, EDEN / rel, f'ansui/vendor/{rel.as_posix()}')
+    # These source paths live in an Eden directory named `out/`, which is broadly
+    # ignored by upstream .gitignore rules. Keep the concrete CMake sources explicit
+    # so source packages remain complete even before their ignore exceptions are committed.
+    for rel in (
+        'src/audio_core/out/audio_out.cpp',
+        'src/audio_core/out/audio_out.h',
+        'src/audio_core/out/audio_out_system.cpp',
+        'src/audio_core/out/audio_out_system.h',
+    ):
+        add_file(entries, EDEN / rel, f'ansui/vendor/{rel}')
+    # Eden's post-processing sources are build inputs, not disposable `dist/` output.
+    # Include them explicitly even when packaging from a parent Git checkout before the
+    # root .gitignore exceptions have been staged.
+    for directory in ('dist/post_shaders', 'dist/post_presets'):
+        add_tree(entries, EDEN / directory, f'ansui/vendor/{directory}')
     # Preserve non-Git SCM metadata consumed by Eden's CMake version helper.
     for name in ('GIT-COMMIT', 'GIT-REFSPEC', 'GIT-TAG', 'GIT-RELEASE'):
         source = EDEN / name

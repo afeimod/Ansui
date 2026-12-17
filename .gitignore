@@ -4,6 +4,13 @@ build/
 app/build/
 .signing/
 dist/
+# Eden post-processing shader/preset files are source inputs, not build outputs.
+!/vendor/dist/
+/vendor/dist/*
+!/vendor/dist/post_shaders/
+!/vendor/dist/post_shaders/**
+!/vendor/dist/post_presets/
+!/vendor/dist/post_presets/**
 *.iml
 .idea/
 __pycache__/
