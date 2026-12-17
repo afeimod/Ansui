@@ -246,6 +246,10 @@ def main() -> None:
             'ansui/vendor/src/android/app/src/main/java/org/yuzu/yuzu_emu/features/input/NativeInput.kt',
             'ansui/vendor/src/android/app/src/main/java/com/ansui/launcher/AnsuiEdenActivity.kt',
             'ansui/vendor/src/android/app/src/main/java/com/ansui/launcher/EdenControllerView.kt',
+            'ansui/vendor/src/audio_core/out/audio_out.cpp',
+            'ansui/vendor/src/audio_core/out/audio_out.h',
+            'ansui/vendor/src/audio_core/out/audio_out_system.cpp',
+            'ansui/vendor/src/audio_core/out/audio_out_system.h',
             'ansui/eden-integration/eden.patch', 'ansui/eden-integration/README.md',
             'ansui/tools/sync-eden.py', 'ansui/tools/build-eden.sh', 'ansui/SOURCE-SNAPSHOT.txt',
         }

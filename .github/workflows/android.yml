@@ -45,6 +45,17 @@ jobs:
           test -s vendor/cpmfile.json
           test -s vendor/GIT-COMMIT
           test -s vendor/LICENSE.txt
+          for source in \
+            vendor/src/audio_core/out/audio_out.cpp \
+            vendor/src/audio_core/out/audio_out.h \
+            vendor/src/audio_core/out/audio_out_system.cpp \
+            vendor/src/audio_core/out/audio_out_system.h; do
+            test -s "$source"
+            git ls-files --error-unmatch "$source" >/dev/null || {
+              echo "::error file=$source::Required Eden C++ source is not tracked in this repository checkout."
+              exit 1
+            }
+          done
           echo "Vendored Eden files in checkout: $(git ls-files vendor | wc -l)"
           if [[ -f vendor/.git ]]; then
             echo '::error::vendor is unexpectedly a git submodule pointer; the source must be committed into this repository.'

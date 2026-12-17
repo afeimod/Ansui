@@ -44,7 +44,9 @@ dtrace-out/
 CMakeSettings.json
 .cache/
 
-# OSX global filetypes
+# audio_core uses a source directory literally named "out"; these are required source files, not build outputs.
+!/src/audio_core/out/
+!/src/audio_core/out/**
 # Created by Finder or Spotlight in directories for various OS functionality (indexing, etc)
 .DS_Store
 .DS_Store?
