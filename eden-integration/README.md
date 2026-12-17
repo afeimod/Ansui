@@ -101,7 +101,12 @@ r17 follow-up: the in-game menu now translates drawing into the SurfaceView's of
 
 ## r18 complete Eden settings panel
 
-The launcher Eden settings screen gathers the requested controls in one page: global status summary, keys, firmware, driver selection/install, game folders/files, manual library refresh, library view, and diagnostics. All choices use the in-chassis Ansui UI and built-in file browser. The in-game menu bounds, controller editor, and 16:9 Surface fit from r17 are retained. No physical-device verification is claimed.
+## r27 GitHub Actions archive-check fix
+
+The uploaded Actions failure was caused by `tar -tzf archive | grep -q ...` under `set -o pipefail`: grep exits after the first match, tar receives SIGPIPE while writing its listing, and the step reports `tar: stdout: write error` even though the archive had been created successfully. The workflow now writes the complete tar listing to a temporary file and matches that file. The vendor-source preflight uses command substitution for `git ls-files` instead of an early-exit grep pipeline. This was reproduced locally against a real source archive (old pipeline exited 141); the new pipefail-safe check passed.
+
+GitHub-hosted Actions still needs to be rerun after these workflow edits are pushed.
+
 
 
 此前的集成基线曾通过 Linux ARM64/QEMU 全量 native 编译、链接、Kotlin/Java 编译、APK 签名和内容检查。该历史结果不能替代对当前修改的重新构建。构建脚本会检查签名、包名、启动 Activity 和 `lib/arm64-v8a/libyuzu-android.so`；编译和静态检查不能证明实体设备兼容性、文件权限、多指输入或游戏运行成功，设备端仍需验证。

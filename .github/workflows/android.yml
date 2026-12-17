@@ -47,8 +47,8 @@ jobs:
           test -s vendor/LICENSE.txt
           test -d vendor/dist/post_shaders
           test -d vendor/dist/post_presets
-          git ls-files -z -- vendor/dist/post_shaders | grep -q .
-          git ls-files -z -- vendor/dist/post_presets | grep -q .
+          test -n "$(git ls-files vendor/dist/post_shaders)"
+          test -n "$(git ls-files vendor/dist/post_presets)"
           for source in \
             vendor/src/audio_core/out/audio_out.cpp \
             vendor/src/audio_core/out/audio_out.h \
@@ -177,10 +177,12 @@ jobs:
             --ansui "$GITHUB_WORKSPACE" \
             --allow-git-eden \
             --output "$GITHUB_WORKSPACE/dist/Ansui-Eden-source-${{ inputs.build }}.tar.gz"
-          tar -tzf "dist/Ansui-Eden-source-${{ inputs.build }}.tar.gz" | grep -q '^ansui/vendor/src/android/gradlew$'
-          tar -tzf "dist/Ansui-Eden-source-${{ inputs.build }}.tar.gz" | grep -q '^ansui/vendor/src/core/CMakeLists.txt$'
-          tar -tzf "dist/Ansui-Eden-source-${{ inputs.build }}.tar.gz" | grep -q '^ansui/vendor/dist/post_shaders/'
-          tar -tzf "dist/Ansui-Eden-source-${{ inputs.build }}.tar.gz" | grep -q '^ansui/vendor/dist/post_presets/'
+          SOURCE_LIST="$RUNNER_TEMP/ansui-source-archive-list.txt"
+          tar -tzf "dist/Ansui-Eden-source-${{ inputs.build }}.tar.gz" > "$SOURCE_LIST"
+          grep -Fqx 'ansui/vendor/src/android/gradlew' "$SOURCE_LIST"
+          grep -Fqx 'ansui/vendor/src/core/CMakeLists.txt' "$SOURCE_LIST"
+          grep -Fq 'ansui/vendor/dist/post_shaders/' "$SOURCE_LIST"
+          grep -Fq 'ansui/vendor/dist/post_presets/' "$SOURCE_LIST"
 
       - name: Record artifact hashes and signing status
         env:
