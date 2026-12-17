@@ -2,6 +2,11 @@
 set -euo pipefail
 TASK_ROOT="$(cd -- "$(dirname -- "$0")/.." && pwd)"
 EDEN_ROOT="${1:-${EDEN_ROOT:-${TASK_ROOT}/vendor}}"
+BUILD_TYPE="${2:-${EDEN_BUILD_TYPE:-debug}}"
+case "${BUILD_TYPE}" in
+  debug|release) ;;
+  *) echo "Unsupported Ansui build type: ${BUILD_TYPE} (expected debug or release)" >&2; exit 2 ;;
+esac
 if [[ ! -f "${EDEN_ROOT}/src/android/gradlew" ]]; then
   echo "Vendored Eden source not found: ${EDEN_ROOT}" >&2
   exit 2
@@ -37,15 +42,35 @@ if [[ "${EDEN_DISABLE_NCE:-false}" == "true" ]]; then
 fi
 if [[ "$(uname -m)" == "aarch64" && -x "${TASK_ROOT}/tools/aapt2" ]]; then
   ARGS+=("-Pandroid.aapt2FromMavenOverride=${TASK_ROOT}/tools/aapt2")
+  export AAPT="${TASK_ROOT}/tools/aapt2"
 elif [[ -x "${TASK_ROOT}/build/aapt2/aapt2" ]]; then
   ARGS+=("-Pandroid.aapt2FromMavenOverride=${TASK_ROOT}/build/aapt2/aapt2")
+  export AAPT="${TASK_ROOT}/build/aapt2/aapt2"
 fi
+APK_VARIANT="${BUILD_TYPE^}"
 cd "${EDEN_ROOT}/src/android"
-bash ./gradlew :app:assembleAnsuiDebug "${ARGS[@]}" --no-daemon --console=plain
-APK="${EDEN_ROOT}/src/android/app/build/outputs/apk/ansui/debug/app-ansui-debug.apk"
+TASK=":app:assembleAnsui${APK_VARIANT}"
+if [[ "${BUILD_TYPE}" == "release" ]]; then
+  bash ./gradlew "${TASK}" -x :app:lintVitalAnalyzeAnsuiRelease "${ARGS[@]}" --no-daemon --console=plain
+  APK="${EDEN_ROOT}/src/android/app/build/outputs/apk/ansui/release/app-ansui-release.apk"
+  if [[ -z "${ANDROID_KEYSTORE_FILE:-}" ]]; then
+    APK="${EDEN_ROOT}/src/android/app/build/outputs/apk/ansui/release/app-ansui-release-unsigned.apk"
+  fi
+else
+  bash ./gradlew "${TASK}" "${ARGS[@]}" --no-daemon --console=plain
+  APK="${EDEN_ROOT}/src/android/app/build/outputs/apk/ansui/debug/app-ansui-debug.apk"
+fi
 if [[ ! -s "${APK}" ]]; then
   echo "Gradle reported success, but expected APK is missing: ${APK}" >&2
   exit 1
 fi
-bash "${TASK_ROOT}/tools/verify-eden-apk.sh" "${APK}"
+if [[ "${BUILD_TYPE}" == "debug" ]]; then
+  bash "${TASK_ROOT}/tools/verify-eden-apk.sh" "${APK}"
+else
+  if [[ -n "${ANDROID_KEYSTORE_FILE:-}" ]]; then
+    bash "${TASK_ROOT}/tools/verify-eden-release-apk.sh" "${APK}" --signed
+  else
+    bash "${TASK_ROOT}/tools/verify-eden-release-apk.sh" "${APK}"
+  fi
+fi
 printf 'APK: %s\n' "${APK}"

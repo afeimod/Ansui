@@ -5,30 +5,51 @@ on:
   workflow_dispatch:
     inputs:
       build:
-        description: Build the Ansui launcher with the Eden core
+        description: Build variant
         required: true
         default: ansui-debug
         type: choice
         options:
           - ansui-debug
+          - ansui-release
 
 permissions:
   contents: read
 
 concurrency:
-  group: android-apk-${{ github.ref }}
+  group: android-apk-${{ github.ref }}-${{ inputs.build }}
   cancel-in-progress: false
 
 jobs:
   build:
-    name: Build ARM64 APK
+    name: Build ARM64 ${{ inputs.build }} APK
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 180
     permissions:
       contents: read
+    env:
+      CI: 'true'
     steps:
-      - name: Check out Ansui integration
+      - name: Check out Ansui (including vendored Eden source)
         uses: actions/checkout@v4
+        with:
+          submodules: false
+          fetch-depth: 1
+
+      - name: Assert vendored Eden source is present in checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s vendor/src/android/gradlew
+          test -s vendor/src/core/CMakeLists.txt
+          test -s vendor/cpmfile.json
+          test -s vendor/GIT-COMMIT
+          test -s vendor/LICENSE.txt
+          echo "Vendored Eden files in checkout: $(git ls-files vendor | wc -l)"
+          if [[ -f vendor/.git ]]; then
+            echo '::error::vendor is unexpectedly a git submodule pointer; the source must be committed into this repository.'
+            exit 1
+          fi
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -49,26 +70,85 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          (set +o pipefail; yes | sdkmanager --licenses >/dev/null)
-          sdkmanager \
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [[ -z "${SDK_ROOT}" || ! -d "${SDK_ROOT}" ]]; then
+            echo '::error::Android SDK root is missing.'
+            exit 1
+          fi
+          SDKMANAGER="${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
+          if [[ ! -x "${SDKMANAGER}" ]]; then SDKMANAGER="$(command -v sdkmanager)"; fi
+          if [[ ! -x "${SDKMANAGER}" ]]; then echo '::error::sdkmanager not found'; exit 1; fi
+          echo "ANDROID_HOME=${SDK_ROOT}" >> "${GITHUB_ENV}"
+          echo "ANDROID_SDK_ROOT=${SDK_ROOT}" >> "${GITHUB_ENV}"
+          # Some sdkmanager versions close the pipe early; keep the actual manager's status.
+          (set +o pipefail; yes | "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" --licenses >/dev/null)
+          "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" \
             'platforms;android-36' \
             'build-tools;35.0.0' \
             'ndk;30.0.16248370' \
             'cmake;3.31.6' \
             'platform-tools'
+          test -d "${SDK_ROOT}/platforms/android-36"
+          test -x "${SDK_ROOT}/build-tools/35.0.0/aapt"
+          test -x "${SDK_ROOT}/ndk/30.0.16248370/ndk-build"
 
       - name: Install host shader compiler
         run: |
           sudo apt-get update
           sudo apt-get install --yes glslang-tools
 
-      - name: Build and verify APK
+      - name: Configure optional release signing key
+        if: inputs.build == 'ansui-release'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         shell: bash
         run: |
           set -euo pipefail
-          CMAKE_BUILD_PARALLEL_LEVEL=4 bash tools/build-eden.sh "$GITHUB_WORKSPACE/vendor"
+          if [[ -z "${KEYSTORE_BASE64:-}" ]]; then
+            echo 'No release keystore secret configured; producing the standard unsigned Release APK.'
+            exit 0
+          fi
+          KEYSTORE_PATH="$RUNNER_TEMP/ansui-release.jks"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          test -s "$KEYSTORE_PATH"
+          {
+            echo "ANDROID_KEYSTORE_FILE=$KEYSTORE_PATH"
+            echo "ANDROID_KEYSTORE_PASS=$KEYSTORE_PASSWORD"
+            echo "ANDROID_KEY_ALIAS=$KEY_ALIAS"
+          } >> "$GITHUB_ENV"
 
-      - name: Package reproducible source snapshot
+      - name: Build and verify selected variant from vendored source
+        id: build
+        env:
+          BUILD_KIND: ${{ inputs.build }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "${BUILD_KIND}" in
+            ansui-debug) TYPE=debug ;;
+            ansui-release) TYPE=release ;;
+            *) echo '::error::Unsupported build variant'; exit 2 ;;
+          esac
+          CMAKE_BUILD_PARALLEL_LEVEL=4 bash tools/build-eden.sh "${GITHUB_WORKSPACE}/vendor" "${TYPE}"
+          if [[ "${TYPE}" == release ]]; then
+            if [[ -n "${ANDROID_KEYSTORE_FILE:-}" ]]; then
+              APK="vendor/src/android/app/build/outputs/apk/ansui/release/app-ansui-release.apk"
+              SIGNING='signed with repository Actions release key'
+            else
+              APK="vendor/src/android/app/build/outputs/apk/ansui/release/app-ansui-release-unsigned.apk"
+              SIGNING='UNSIGNED; sign with your own key before installing or distributing'
+            fi
+          else
+            APK="vendor/src/android/app/build/outputs/apk/ansui/debug/app-ansui-debug.apk"
+            SIGNING='debug-signed with CI-only key'
+          fi
+          test -s "${APK}"
+          echo "apk=${APK}" >> "${GITHUB_OUTPUT}"
+          echo "signing=${SIGNING}" >> "${GITHUB_OUTPUT}"
+
+      - name: Package complete Ansui plus vendored Eden source
         shell: bash
         run: |
           set -euo pipefail
@@ -76,26 +156,48 @@ jobs:
           python3 tools/package-eden-source.py \
             --eden "$GITHUB_WORKSPACE/vendor" \
             --ansui "$GITHUB_WORKSPACE" \
-            --output "$GITHUB_WORKSPACE/dist/Ansui-Eden-source.tar.gz"
+            --allow-git-eden \
+            --output "$GITHUB_WORKSPACE/dist/Ansui-Eden-source-${{ inputs.build }}.tar.gz"
+          tar -tzf "dist/Ansui-Eden-source-${{ inputs.build }}.tar.gz" | grep -q '^ansui/vendor/src/android/gradlew$'
+          tar -tzf "dist/Ansui-Eden-source-${{ inputs.build }}.tar.gz" | grep -q '^ansui/vendor/src/core/CMakeLists.txt$'
 
-      - name: Record build hashes
+      - name: Record artifact hashes and signing status
+        env:
+          APK: ${{ steps.build.outputs.apk }}
+          SIGNING: ${{ steps.build.outputs.signing }}
         shell: bash
         run: |
           set -euo pipefail
-          APK="$GITHUB_WORKSPACE/vendor/src/android/app/build/outputs/apk/ansui/debug/app-ansui-debug.apk"
-          sha256sum "$APK" "$GITHUB_WORKSPACE/dist/Ansui-Eden-source.tar.gz" | tee -a "$GITHUB_STEP_SUMMARY"
+          SOURCE="dist/Ansui-Eden-source-${{ inputs.build }}.tar.gz"
+          sha256sum "${APK}" "${SOURCE}" | tee dist/SHA256SUMS.txt | tee -a "$GITHUB_STEP_SUMMARY"
           {
             echo
-            echo 'The APK is debug-signed with a CI-only key and targets ARM64 / Android 13+.'
-            echo 'This workflow runs only when manually dispatched.'
+            echo "Variant: ${{ inputs.build }}"
+            echo "Signing: ${SIGNING}"
+            echo 'Eden source is included from this repository checkout under vendor/; no Eden repository clone/fetch is performed.'
+            echo 'Android/Gradle/Maven and CPM dependencies still require network access or local caches.'
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload APK and source archive
+      - name: Upload debug APK and source
+        if: inputs.build == 'ansui-debug'
         uses: actions/upload-artifact@v4
         with:
-          name: Ansui-Eden-${{ github.sha }}
+          name: Ansui-Eden-debug-${{ github.sha }}
           path: |
-            vendor/src/android/app/build/outputs/apk/ansui/debug/app-ansui-debug.apk
-            dist/Ansui-Eden-source.tar.gz
+            ${{ steps.build.outputs.apk }}
+            dist/Ansui-Eden-source-${{ inputs.build }}.tar.gz
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload release APK and source
+        if: inputs.build == 'ansui-release'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ansui-Eden-release-${{ github.sha }}
+          path: |
+            ${{ steps.build.outputs.apk }}
+            dist/Ansui-Eden-source-${{ inputs.build }}.tar.gz
+            dist/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 14

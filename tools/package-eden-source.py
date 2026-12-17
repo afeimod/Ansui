@@ -192,11 +192,12 @@ def main() -> None:
     parser.add_argument('--eden', type=Path, default=EDEN)
     parser.add_argument('--ansui', type=Path, default=ANSUI)
     parser.add_argument('--output', type=Path, help='New .tar.gz filename directly inside the project dist directory')
+    parser.add_argument('--allow-git-eden', action='store_true', help='Allow packaging the configured Eden source tree from a parent checkout')
     args = parser.parse_args()
     EDEN, ANSUI = args.eden.resolve(), args.ansui.resolve()
     output = validate_output(args.output or ANSUI / 'dist/Ansui-Eden-source.tar.gz', ANSUI)
-    if (EDEN / '.git').exists():
-        raise SystemExit('Refusing to create or distribute the embedded source package from a Git checkout; use the vendor snapshot.')
+    if (EDEN / '.git').exists() and not args.allow_git_eden:
+        raise SystemExit('Refusing to create or distribute the embedded source package from a Git checkout; use the vendor snapshot or pass --allow-git-eden to package its current tracked files.')
     if not (EDEN / 'cpmfile.json').is_file() or not (EDEN / 'LICENSE.txt').is_file():
         raise SystemExit('Eden source/license checkout not found')
     for rel in ('GIT-COMMIT', 'GIT-REFSPEC', 'GIT-TAG'):

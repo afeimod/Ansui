@@ -127,10 +127,10 @@ android {
     buildTypes {
         // Signed by release key, allowing for upload to Play Store.
         release {
-            signingConfig = if (keystoreFile != null) {
-                signingConfigs.getByName("release")
-            } else {
-                signingConfigs.getByName("default")
+            // Do not silently sign a distributable release with the development key.
+            // Set ANDROID_KEYSTORE_FILE/PASS/ALIAS explicitly to produce a signed release APK.
+            if (keystoreFile != null) {
+                signingConfig = signingConfigs.getByName("release")
             }
 
             if (isNightly) {

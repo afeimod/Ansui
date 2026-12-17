@@ -8,13 +8,16 @@ Ansui 启动器与 Eden Android 模拟核心集成在同一个 APK 中。Eden �
 
 ## 构建 Eden 集成版
 
-需要 JDK 21、Android SDK 36、build-tools 35.0.0、NDK 30.0.16248370、CMake 3.31.6、Ninja 与 glslangValidator。首次构建仍需下载 Android/Gradle/Maven 和 CPM 第三方依赖；Eden 自身源码已内置。
+需要 JDK 21、Android SDK 36、build-tools 35.0.0、NDK 30.0.16248370、CMake 3.31.6、Ninja 与 glslangValidator。Eden 完整源码直接保存在仓库 `vendor/`，仓库克隆和源码包都包含它；构建不会 clone/fetch Eden 仓库。首次构建仍需下载 Android/Gradle/Maven 工具及 Eden `cpmfile.json` 锁定的第三方依赖。
 
 ```bash
-bash tools/build-eden.sh
+bash tools/build-eden.sh vendor debug
+bash tools/build-eden.sh vendor release
 ```
 
-输出为 `vendor/src/android/app/build/outputs/apk/ansui/debug/app-ansui-debug.apk`，最低 Android 13 / ARM64。脚本会生成本地测试签名并检查 APK 签名、启动入口和 JNI 库。GitHub Actions 只允许手动 Run workflow，成功后提供 APK 和同一份源码归档。源码归档解开后保留 `ansui/vendor/`，在 `ansui/` 执行同一条构建命令即可。
+Debug 输出为 `vendor/src/android/app/build/outputs/apk/ansui/debug/app-ansui-debug.apk`。Release 默认输出 `vendor/src/android/app/build/outputs/apk/ansui/release/app-ansui-release-unsigned.apk`；这是未签名发布构建，安装或分发前需用自己的密钥签名。设置 `ANDROID_KEYSTORE_FILE`、`ANDROID_KEYSTORE_PASS` 和 `ANDROID_KEY_ALIAS` 可由构建脚本直接签名。
+
+GitHub Actions 手动 workflow 提供 `ansui-debug` 与 `ansui-release` 两种选择。可配置 Actions secrets `ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASS`、`ANDROID_KEY_ALIAS` 对 Release 签名；未配置则上传 unsigned APK。APK、含 `ansui/vendor/` 完整 Eden 源码的归档和 SHA-256 清单作为同一 artifact 提供。SDK 安装固定使用 runner SDK 根目录及显式 `sdkmanager --sdk_root`。
 
 ## 独立启动器构建
 

@@ -6,10 +6,11 @@ Ansui 的原生 Canvas 启动器与 Eden Android 运行在同一个 APK、同一
 
 Eden 的完整集成源码位于 [vendor](../vendor/)，不以 Git 子模块或远程 checkout 作为构建输入。构建脚本与 GitHub Actions 都直接编译这一目录，不克隆、不拉取 Eden 仓库。
 
-在项目根目录运行：
+在仓库根目录分别构建 Debug 和 Release：
 
 ```bash
-bash tools/build-eden.sh
+bash tools/build-eden.sh vendor debug
+bash tools/build-eden.sh vendor release
 ```
 
 也可以给脚本传入另一份已集成的源码目录，但通常无需参数。构建要求：
@@ -22,7 +23,7 @@ bash tools/build-eden.sh
 
 Eden 自身源码已内置，但构建尚不属于完全离线构建：Gradle wrapper、Gradle/Maven 插件和库、Android 工具，以及 Eden [cpmfile.json](../vendor/cpmfile.json) 锁定的第三方 CPM 归档仍需网络或本机缓存。Ansui flavor 关闭可选的 Android Vulkan 验证层下载。不要把这些依赖缓存写进源码包，也不要在 CMake 正使用缓存时并发改写它。
 
-输出 APK：`vendor/src/android/app/build/outputs/apk/ansui/debug/app-ansui-debug.apk`。调试包名为 `com.ansui.launcher.debug`；脚本在缺少调试密钥时本地生成新密钥，不分发密钥。不同密钥签署的同包名 APK 不能直接覆盖安装。
+Debug 输出 `vendor/src/android/app/build/outputs/apk/ansui/debug/app-ansui-debug.apk`，应用 ID 为 `com.ansui.launcher.debug`。Release 默认输出 `vendor/src/android/app/build/outputs/apk/ansui/release/app-ansui-release-unsigned.apk`；若设置 `ANDROID_KEYSTORE_FILE`、`ANDROID_KEYSTORE_PASS`、`ANDROID_KEY_ALIAS`，则输出签名的 `app-ansui-release.apk`。不要分发或提交私钥。
 
 ## 源码同步与归档
 
@@ -41,9 +42,10 @@ python3 tools/package-eden-source.py
 
 ## 手动 GitHub Actions
 
-[android.yml](../.github/workflows/android.yml) 只声明 `workflow_dispatch`，没有 push、PR 或 schedule 触发。到 Actions 选择 **Android APK (manual)** 并手动 Run workflow；它只 checkout 当前项目，安装固定 Android 工具、完整编译 vendor 的 native 核心、验证 APK 并生成对应源码归档。同一 artifact 提供两者。CI 调试密钥是当次生成的临时密钥。
+[android.yml](../.github/workflows/android.yml) 只声明 `workflow_dispatch`，没有 push、PR 或 schedule 触发。手动 Run workflow 时可选 `ansui-debug` 或 `ansui-release`。Workflow 会固定设置 SDK 根目录，通过 `sdkmanager --sdk_root=...` 安装 platform/build-tools/NDK/CMake，检查仓库 checkout 已包含 vendor Eden 源码，然后构建并上传 APK、完整源码归档和 SHA-256 清单。Release 默认 unsigned；可在 GitHub Actions 配置 `ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASS`、`ANDROID_KEY_ALIAS` secrets 来签名。
 
-## 本地故障诊断
+r21 build-pipeline validation: both `bash tools/build-eden.sh vendor debug` and `bash tools/build-eden.sh vendor release` completed from the same vendored tree. The Release artifact is intentionally unsigned in the absence of a release keystore; `verify-eden-release-apk.sh` confirmed application ID `com.ansui.launcher`, launcher activity `AnsuiEdenActivity`, classes.dex and ARM64 `libyuzu-android.so`. Source packaging from the repository checkout produced an archive containing over 4,000 Eden source files, `vendor/src/android/gradlew`, and `vendor/src/core/CMakeLists.txt`, with no Eden repository fetch. GitHub Actions now offers both variants; SDK package install explicitly passes `--sdk_root` and checks installed components. Hosted Actions execution itself was not run in this local session.
+
 
 Eden 设置页可由用户主动导出诊断 ZIP，并自行选择保存位置。ZIP 只包含设备与内存信息、Android 最近进程退出原因及有界退出 trace，以及最多三份近期 Eden 日志；不会收集密钥、固件、游戏、存档或配置。日志可能包含本地游戏路径，分享前请先检查 ZIP。导出前需要退出游戏。诊断只帮助定位崩溃，不代表已确认具体游戏兼容性问题。
 
