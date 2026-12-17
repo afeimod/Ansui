@@ -65,6 +65,9 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          # Do not use the removed `tools` package: sdkmanager exits 1 on current repositories.
+          packages: platform-tools
 
       - name: Install pinned Android SDK components
         shell: bash
@@ -91,6 +94,7 @@ jobs:
           test -d "${SDK_ROOT}/platforms/android-36"
           test -x "${SDK_ROOT}/build-tools/35.0.0/aapt"
           test -x "${SDK_ROOT}/ndk/30.0.16248370/ndk-build"
+          echo "Android SDK ready at ${SDK_ROOT}" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Install host shader compiler
         run: |

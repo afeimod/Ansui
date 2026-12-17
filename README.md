@@ -17,7 +17,7 @@ bash tools/build-eden.sh vendor release
 
 Debug 输出为 `vendor/src/android/app/build/outputs/apk/ansui/debug/app-ansui-debug.apk`。Release 默认输出 `vendor/src/android/app/build/outputs/apk/ansui/release/app-ansui-release-unsigned.apk`；这是未签名发布构建，安装或分发前需用自己的密钥签名。设置 `ANDROID_KEYSTORE_FILE`、`ANDROID_KEYSTORE_PASS` 和 `ANDROID_KEY_ALIAS` 可由构建脚本直接签名。
 
-GitHub Actions 手动 workflow 提供 `ansui-debug` 与 `ansui-release` 两种选择。可配置 Actions secrets `ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASS`、`ANDROID_KEY_ALIAS` 对 Release 签名；未配置则上传 unsigned APK。APK、含 `ansui/vendor/` 完整 Eden 源码的归档和 SHA-256 清单作为同一 artifact 提供。SDK 安装固定使用 runner SDK 根目录及显式 `sdkmanager --sdk_root`。
+GitHub Actions 手动 workflow 提供 `ansui-debug` 与 `ansui-release` 两种选择。可配置 Actions secrets `ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASS`、`ANDROID_KEY_ALIAS` 对 Release 签名；未配置则上传 unsigned APK。APK、含 `ansui/vendor/` 完整 Eden 源码的归档和 SHA-256 清单作为同一 artifact 提供。The Android workflow uses the GitHub runner SDK root and explicitly passes `--sdk_root` to `sdkmanager`. The setup action installs only `platform-tools`; the removed SDK package `tools` is not requested. Eden's own source tree is committed under `vendor/` and packaged into the source artifact, with no Eden repository clone/fetch.
 
 ## 独立启动器构建
 
