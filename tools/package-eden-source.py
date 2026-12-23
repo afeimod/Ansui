@@ -43,10 +43,23 @@ def forbidden(path: PurePosixPath) -> bool:
     if not path.parts:
         return True
     name = path.name.lower()
-    if name in SECRET_NAMES or name.endswith(tuple(SECRET_SUFFIXES)):
+    if name in SECRET_NAMES:
+        return True
+    parts = path.parts
+    if len(parts) == 7 and parts[:5] == ('ansui','console-core','src','main','jniLibs') and parts[5] in {'arm64-v8a','armeabi-v7a'}:
+        if name in {'libc++_shared.so','libnescore.so','libsnescore.so','libgbacore.so','libgenesicore.so','libpcecore.so','libgenesis_plus_gx_libretro_android.so','libgeargrafx_libretro_android.so'}:
+            return False
+    if name.endswith(tuple(SECRET_SUFFIXES)):
         return True
     if any(part in {'firmware', 'game_data', 'gamedata', 'user_keys', 'private_keys'} for part in lower_parts):
         return True
+    # The imported console-core staging binaries are the runtime inputs to the
+    # Gradle library module, not disposable build outputs. Permit only its seven
+    # named emulator shared libraries for the supported two Android ABIs.
+    parts = path.parts
+    if len(parts) == 6 and parts[:4] == ('ansui', 'console-core', 'src', 'main') and parts[4] == 'jniLibs' and parts[5] in {'arm64-v8a', 'armeabi-v7a'}:
+        if name in {'libnescore.so','libsnescore.so','libgbacore.so','libgenesicore.so','libpcecore.so','libgenesis_plus_gx_libretro_android.so','libgeargrafx_libretro_android.so'}:
+            return False
     # Use project-specific roots so tracked Eden dist/ source resources remain included.
     parts = path.parts
     if parts[:2] == ('ansui', 'vendor'):
@@ -130,14 +143,14 @@ def eden_tracked_entries(entries: dict[str, Path]) -> int:
 
 def ansui_entries(entries: dict[str, Path]) -> None:
     explicit_files = [
-        'README.md', '.gitignore', 'build.gradle', 'gradle.properties', 'settings.gradle',
+        'README.md', 'RUFFLE_PROVENANCE.md', 'THIRD_PARTY_NOTICES.md', '.gitignore', 'build.gradle', 'gradle.properties', 'settings.gradle',
         'gradlew', 'gradlew.bat',
     ]
     for rel in explicit_files:
         add_file(entries, ANSUI / rel, f'ansui/{rel}')
     add_tree(entries, ANSUI / 'gradle', 'ansui/gradle')
     add_tree(entries, ANSUI / '.github/workflows', 'ansui/.github/workflows')
-    for rel in ('app', 'eden-integration', 'tests', 'tools'):
+    for rel in ('app', 'console-core', 'eden-integration', 'tests', 'tools'):
         add_tree(entries, ANSUI / rel, f'ansui/{rel}')
     # The Ansui sources are copied into Eden's untracked Android source tree by sync-eden.py.
     for rel in (
@@ -264,7 +277,20 @@ def main() -> None:
             'ansui/vendor/src/audio_core/out/audio_out.cpp',
             'ansui/vendor/src/audio_core/out/audio_out.h',
             'ansui/vendor/src/audio_core/out/audio_out_system.cpp',
+            'ansui/THIRD_PARTY_NOTICES.md',
             'ansui/vendor/src/audio_core/out/audio_out_system.h',
+            'ansui/console-core/src/main/assets/legal/NOTICE-FCEUX.txt',
+            'ansui/console-core/src/main/assets/legal/LICENSE-snes9x-upstream',
+            'ansui/app/src/main/java/com/ansui/launcher/ConsoleSession.java',
+            'ansui/app/src/main/java/com/ansui/launcher/ConsoleCore.java',
+            'ansui/console-core/src/main/jniLibs/arm64-v8a/libnescore.so',
+            'ansui/console-core/src/main/jniLibs/arm64-v8a/libsnescore.so',
+            'ansui/console-core/src/main/jniLibs/arm64-v8a/libgbacore.so',
+            'ansui/console-core/src/main/jniLibs/arm64-v8a/libgenesicore.so',
+            'ansui/console-core/src/main/jniLibs/arm64-v8a/libpcecore.so',
+            'ansui/console-core/src/main/jniLibs/arm64-v8a/libgenesis_plus_gx_libretro_android.so',
+            'ansui/console-core/src/main/jniLibs/arm64-v8a/libgeargrafx_libretro_android.so',
+            'ansui/console-core/src/main/jniLibs/arm64-v8a/libc++_shared.so',
             'ansui/eden-integration/eden.patch', 'ansui/eden-integration/README.md',
             'ansui/tools/sync-eden.py', 'ansui/tools/build-eden.sh', 'ansui/SOURCE-SNAPSHOT.txt',
         }

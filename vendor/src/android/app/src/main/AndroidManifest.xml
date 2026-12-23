@@ -21,6 +21,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <queries><intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent></queries>
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO"/>
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.NFC" />
@@ -50,7 +54,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
         android:fullBackupContent="@xml/data_extraction_rules"
         android:dataExtractionRules="@xml/data_extraction_rules_api_31"
         tools:targetApi="33"
-        android:enableOnBackInvokedCallback="true">
+        android:enableOnBackInvokedCallback="true"
+        android:usesCleartextTraffic="true">
 
         <meta-data android:name="com.samsung.android.gamehub" android:value="true" />
         <meta-data android:name="com.xiaomi.gamecenter.sdk.service.enabled" android:value="true" />
@@ -119,6 +124,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Keep emulation running in background"/>
         </service>
 
+        <receiver
+            android:name="com.linbox.apps.browser.DownloadCancelReceiver"
+            android:exported="false" />
+
         <provider
             android:name=".features.DocumentProvider"
             android:authorities="${applicationId}.user"
@@ -132,7 +141,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
         <provider
             android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.provider"
+            android:authorities="${applicationId}.provider;${applicationId}.fileprovider;${applicationId}.systemfiles"
             android:exported="false"
             android:grantUriPermissions="true">
             <meta-data

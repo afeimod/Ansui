@@ -134,12 +134,12 @@ public final class MediaBrowser {
     private File fileOverwrite;
     private File fileLocation;
     private int fileGeneration;
-    private int filePage;
+    private float fileScrollOffset,fileTouchStartY,fileTouchLastY;
+    private boolean fileTouchDragging;
     private String fileStatus = "";
     private final List<FileEntry> fileEntries = new ArrayList<>();
     private final List<FileEntry> fileRoots = new ArrayList<>();
     private final Set<File> selectedFiles = new LinkedHashSet<>();
-    private static final int FILE_PAGE_SIZE = 5;
 
     private static final class FileEntry {
         final String name;
@@ -198,7 +198,7 @@ public final class MediaBrowser {
         final int generation=++fileGeneration;
         final File location=directory==null?null:canonical(directory);
         fileLocation=location; fileOverwrite=null;
-        if(resetPage)filePage=0;
+        if(resetPage)fileScrollOffset=0;
         fileStatus=location==null?"选择一个存储位置。":"正在读取文件夹…";
         fileEntries.clear(); v.invalidate();
         if(location==null){fileEntries.addAll(fileRoots);return;}
@@ -219,7 +219,7 @@ public final class MediaBrowser {
             main.post(()->{
                 if(generation!=fileGeneration||!v.page.equals("files"))return;
                 fileEntries.clear();fileEntries.addAll(result);fileStatus=finalMessage;
-                filePage=Math.max(0,Math.min(filePage,Math.max(0,(result.size()-1)/FILE_PAGE_SIZE)));
+                fileScrollOffset=Math.max(0,Math.min(fileScrollOffset,Math.max(0,result.size()*70f-350f)));
                 v.invalidate();
             });
         });
@@ -231,6 +231,8 @@ public final class MediaBrowser {
         if("eden-keys".equals(filePurpose))return name.endsWith(".keys");
         if("eden-firmware".equals(filePurpose))return name.endsWith(".zip");
         if("eden-games".equals(filePurpose))return name.endsWith(".nsp")||name.endsWith(".xci")||name.endsWith(".nca")||name.endsWith(".nro")||name.endsWith(".nsz")||name.endsWith(".xcz");
+        if("console-rom".equals(filePurpose))return ConsoleGameStore.isSupportedFileName(name);
+        if("console-bios".equals(filePurpose))return name.endsWith(".rom")||name.endsWith(".bin")||name.endsWith(".pce")||name.endsWith(".zip");
         String extension=android.webkit.MimeTypeMap.getFileExtensionFromUrl(Uri.fromFile(file).toString());
         String mime=android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension.toLowerCase(java.util.Locale.ROOT));
         if(mime==null) {
@@ -361,7 +363,7 @@ public final class MediaBrowser {
                 if(extension!=null&&!extension.isEmpty()){fileCreateExtension="."+extension;fileCreateName+=fileCreateExtension;break;}
             }
         }
-        selectedFiles.clear();fileOverwrite=null;filePage=0;
+        selectedFiles.clear();fileOverwrite=null;fileScrollOffset=0;
         if(!v.page.equals("files"))returnPage=v.page;
         discoverFileRoots();
         File initial=null;
@@ -380,6 +382,8 @@ public final class MediaBrowser {
         android.text.TextPaint paint=new android.text.TextPaint();paint.setTextSize(size);
         return android.text.TextUtils.ellipsize(text,paint,width,android.text.TextUtils.TruncateAt.END).toString();
     }
+
+    boolean filesTouch(float x,float y,int action){if(!v.page.equals("files"))return false;if(action==android.view.MotionEvent.ACTION_DOWN){fileTouchStartY=fileTouchLastY=y;fileTouchDragging=false;return false;}if(action==android.view.MotionEvent.ACTION_MOVE){if(fileTouchStartY>=222&&fileTouchStartY<=567&&Math.abs(y-fileTouchStartY)>8)fileTouchDragging=true;if(fileTouchDragging){float max=Math.max(0,fileEntries.size()*70f-345f);fileScrollOffset=Math.max(0,Math.min(max,fileScrollOffset+fileTouchLastY-y));fileTouchLastY=y;v.invalidate();return true;}return false;}if(action==android.view.MotionEvent.ACTION_UP||action==android.view.MotionEvent.ACTION_CANCEL){boolean dragged=fileTouchDragging;fileTouchDragging=false;return dragged;}return fileTouchDragging;}
 
     public void drawFiles() {
         v.header(fileCreateName!=null?"保存文件":fileDirectoriesOnly?"选择文件夹":fileMultiple?"选择多个文件":"内置文件管理器");v.footer(true);
@@ -405,17 +409,21 @@ public final class MediaBrowser {
         else if(fileMultiple)v.button("fileChooseMultiple","确定（"+selectedFiles.size()+"）",775,102,250,48,this::confirmMultipleFiles);
         v.text(fileLocation==null?"设备存储位置":fitFileText(fileLocation.getAbsolutePath(),1150,19),65,180,19,v.ink(),false);
         if(!fileStatus.isEmpty())v.text(fitFileText(fileStatus,1150,18),640,211,18,v.ink(),true);
-        int pages=Math.max(1,(fileEntries.size()+FILE_PAGE_SIZE-1)/FILE_PAGE_SIZE);
-        int start=Math.min(filePage,pages-1)*FILE_PAGE_SIZE;
-        for(int i=0;i<FILE_PAGE_SIZE;i++) {
-            int index=start+i;if(index>=fileEntries.size())break;FileEntry entry=fileEntries.get(index);
+        final float listTop=222,listBottom=567,listHeight=listBottom-listTop;
+        final float maxScroll=Math.max(0,fileEntries.size()*70f-listHeight);
+        fileScrollOffset=Math.max(0,Math.min(fileScrollOffset,maxScroll));
+        v.c.save();v.c.clipRect(55,listTop,1225,listBottom);v.hitClip=new android.graphics.RectF(55,listTop,1225,listBottom);
+        int first=(int)(fileScrollOffset/70f);float rowOffset=-(fileScrollOffset-first*70f);
+        int visibleRows=(int)Math.ceil(listHeight/70f)+1;
+        for(int i=0;i<visibleRows;i++){
+            int index=first+i;if(index>=fileEntries.size())break;FileEntry entry=fileEntries.get(index);
+            float rowY=listTop+rowOffset+i*70f;
             String label=(entry.directory?"[目录]  ":selectedFiles.contains(entry.file)?"[已选]  ":"[文件]  ")+fitFileText(entry.name,880,26);
             String action=entry.directory?"打开":fileCreateName!=null?"使用名称":fileMultiple?(selectedFiles.contains(entry.file)?"取消选择":"选择"):"选择";
-            v.row("fileEntry"+i,label,action,65,222+i*70,1140,()->openFileEntry(entry));
+            v.row("fileEntry"+index,label,action,65,rowY,1140,()->openFileEntry(entry));
         }
-        v.button("filePrev","上一页",355,588,190,42,()->{filePage=Math.max(0,filePage-1);v.invalidate();});
-        v.text((Math.min(filePage,pages-1)+1)+" / "+pages,640,618,18,v.ink(),true);
-        v.button("fileNext","下一页",735,588,190,42,()->{filePage=Math.min(pages-1,filePage+1);v.invalidate();});
+        v.hitClip=null;v.c.restore();
+        if(maxScroll>0){float trackTop=listTop,trackHeight=listHeight;float thumbHeight=Math.max(38,trackHeight*trackHeight/(fileEntries.size()*70f));float thumbY=trackTop+(trackHeight-thumbHeight)*(fileScrollOffset/maxScroll);v.fill(1210,trackTop,1218,trackTop+trackHeight,0x33777777);v.fill(1208,thumbY,1220,thumbY+thumbHeight,0xff6a9dd1);}
         if(!hasFileAccess())v.button("fileGrant","授权访问设备文件",55,588,275,42,this::requestFileAccess);
     }
 
@@ -1175,6 +1183,10 @@ public final class MediaBrowser {
             case android.view.KeyEvent.KEYCODE_DPAD_CENTER: v.confirm(); return true;
             case android.view.KeyEvent.KEYCODE_BUTTON_B:
             case android.view.KeyEvent.KEYCODE_ESCAPE: return back();
+            case android.view.KeyEvent.KEYCODE_BUTTON_MODE:
+            case android.view.KeyEvent.KEYCODE_HOME:
+                if(v.page.equals("files")){cancelFiles();return true;}
+                return false;
             default: return false;
         }
     }
@@ -1228,6 +1240,11 @@ public final class MediaBrowser {
     private String trim(String text, int max) {
         if (text == null) return "";
         return text.length() > max ? text.substring(0, max) + "…" : text;
+    }
+
+    /** True only after the requested file picker owns the inner display. */
+    public boolean isFilePickerOpen(String requestedPurpose) {
+        return v.page.equals("files") && requestedPurpose.equals(filePurpose);
     }
 
     /** Exposes the currently requested purpose for host-side diagnostics if desired. */

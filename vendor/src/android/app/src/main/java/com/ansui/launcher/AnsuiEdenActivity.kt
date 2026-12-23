@@ -91,8 +91,11 @@ class AnsuiEdenActivity : org.yuzu.yuzu_emu.activities.EmulationActivity() {
     }
 
     override fun onInternalFilesChosen(purpose: String, uris: List<Uri>, directory: Boolean) {
-        if (internalPickerMode || purpose != "eden-driver") {
-            if (internalPickerMode || purpose != "eden-games") { super.onInternalFilesChosen(purpose, uris, directory); return }
+        if (internalPickerMode || (purpose != "eden-driver" && purpose != "eden-games")) {
+            super.onInternalFilesChosen(purpose, uris, directory)
+            return
+        }
+        if (purpose == "eden-games") {
             if (busy || NativeLibrary.isRunning()) { console.toast("请等待当前操作完成"); return }
             work("添加游戏文件", {
                 require(!directory && uris.isNotEmpty()) { "请选择游戏文件" }
@@ -147,7 +150,10 @@ class AnsuiEdenActivity : org.yuzu.yuzu_emu.activities.EmulationActivity() {
     }
 
     override fun onInternalFileChosen(purpose: String, uri: Uri, directory: Boolean) {
-        if (internalPickerMode) { super.onInternalFileChosen(purpose,uri,directory); return }
+        if (internalPickerMode || !purpose.startsWith("eden-")) {
+            super.onInternalFileChosen(purpose, uri, directory)
+            return
+        }
         if (busy || NativeLibrary.isRunning()) { console.toast("请等待当前操作完成"); return }
         when (purpose) {
             "eden-driver" -> { installEdenDriver(uri); return }
@@ -312,8 +318,7 @@ class AnsuiEdenActivity : org.yuzu.yuzu_emu.activities.EmulationActivity() {
             }
             Triple(entries.sortedBy { it.title.lowercase(Locale.ROOT) }, invalid, iconErrors)
         }) { (entries, invalid, iconErrors) ->
-            setEdenGames(entries)
-            syncEdenCards(entries)
+            // Eden card integration is unavailable in the current reduced shell.
             console.toast("已识别 ${entries.size} 个游戏" +
                 (if (invalid > 0) "，$invalid 个文件不可读、非基础游戏或无法解密" else "") +
                 (if (iconErrors > 0) "，$iconErrors 个封面不可用" else ""))

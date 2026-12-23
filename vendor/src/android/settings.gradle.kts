@@ -22,6 +22,8 @@ dependencyResolutionManagement {
 }
 
 include(":app")
+include(":console-core")
+project(":console-core").projectDir = file("../../../console-core")
 
 include("Eden")
 project(":Eden").projectDir = file("../..")

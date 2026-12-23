@@ -42,10 +42,14 @@ else:
 copied = 0
 for source, destination in [
     (root / 'app/src/main/java/com/ansui/launcher', eden / 'src/android/app/src/main/java/com/ansui/launcher'),
+    (root / 'app/src/main/java/com/linbox', eden / 'src/android/app/src/main/java/com/linbox'),
+    (root / 'app/src/main/java/com/winoid', eden / 'src/android/app/src/main/java/com/winoid'),
+    (root / 'app/src/main/java/com/nokia', eden / 'src/android/app/src/main/java/com/nokia'),
     (root / 'eden-integration/java/com/ansui/launcher', eden / 'src/android/app/src/main/java/com/ansui/launcher'),
     (root / 'app/src/main/assets', eden / 'src/android/app/src/main/assets'),
     (root / 'app/src/main/res/raw', eden / 'src/android/app/src/main/res/raw'),
     (root / 'app/src/main/res/drawable', eden / 'src/android/app/src/main/res/drawable'),
+    (root / 'app/src/main/res/drawable-nodpi', eden / 'src/android/app/src/main/res/drawable-nodpi'),
 ]:
     for item in source.rglob('*'):
         if item.is_file():
