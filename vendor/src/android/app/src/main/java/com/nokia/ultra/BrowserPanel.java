@@ -5,8 +5,10 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.SystemClock;
@@ -71,9 +73,13 @@ public final class BrowserPanel extends LinearLayout {
   private static final String APP_ORIGIN = "https://" + APP_HOST;
   private static final String RUFFLE_DIR = "/assets/browser/";
   private static final float UI_FONT_SCALE = 2f;
-  private static final int INK = 0xff00346e;
-  private static final int BLUE = 0xff0754a5;
-  private static final int PALE = 0xffd9f3eb;
+  private static final String HOME_URL = APP_ORIGIN + "/home";
+  private static final int BASE = 0xff101415;
+  private static final int SURFACE = 0xff1b2122;
+  private static final int RAISED = 0xff293233;
+  private static final int INK = 0xfff4faf8;
+  private static final int ACCENT = 0xff55f3c5;
+  private static final int FOCUSED = 0xff17554b;
   private static final String PREFS = "nokia-browser-panel";
   private static final String PREF_KEY_MAPPING = "handsetKeyMapping"; // Legacy profile migration only.
   private static final String PREF_KEY_BINDING = "handsetKeyBinding.v2.";
@@ -172,6 +178,8 @@ public final class BrowserPanel extends LinearLayout {
   private static final class BrowserTab {
     String title;
     String url;
+    TextView caption;
+    Button close;
     BrowserTab(String title, String url) { this.title = title; this.url = url; }
   }
 
@@ -189,6 +197,9 @@ public final class BrowserPanel extends LinearLayout {
   private final EditText address;
   private final FrameLayout content;
   private final ProgressBar progress;
+  private final Button back;
+  private final Button forward;
+  private final BrowserToolbarButton reload;
   private Button uaButton;
   private final ArrayList<DocumentFile> directoryStack = new ArrayList<>();
   private WebView webView;
@@ -221,6 +232,7 @@ public final class BrowserPanel extends LinearLayout {
   private BrowserKeyMapping keyMappings;
   private boolean keyMappingEnabled;
   private final BrowserKeyInput heldBrowserKeys = new BrowserKeyInput();
+  private final java.util.Set<String> heldUiKeys = new java.util.HashSet<>();
   private final Map<String, Boolean> bridgeKeyRoutes = new LinkedHashMap<>();
   private final Map<String, Long> handsetDirectionLastDown = new LinkedHashMap<>();
   private final Runnable handsetDirectionWatchdog = this::runHandsetDirectionWatchdog;
@@ -278,49 +290,38 @@ public final class BrowserPanel extends LinearLayout {
 
     toolbar = new LinearLayout(uiContext);
     toolbar.setOrientation(VERTICAL);
-    toolbar.setBackgroundColor(0xff111c2f);
+    toolbar.setBackgroundColor(SURFACE);
     addView(toolbar, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
     tabScroll = new HorizontalScrollView(uiContext);
     tabScroll.setHorizontalScrollBarEnabled(false);
     tabScroll.setFillViewport(false);
-    tabScroll.setBackgroundColor(0xff18263b);
-    toolbar.addView(tabScroll, new LayoutParams(LayoutParams.MATCH_PARENT, dp(36)));
+    LinearLayout strip = new LinearLayout(uiContext);
+    strip.setBackgroundColor(BASE);
+    toolbar.addView(strip, new LayoutParams(LayoutParams.MATCH_PARENT, dp(40)));
+    strip.addView(tabScroll, new LayoutParams(0, LayoutParams.MATCH_PARENT, 1f));
     tabRow = new LinearLayout(uiContext);
     tabRow.setGravity(Gravity.CENTER_VERTICAL);
     tabRow.setPadding(dp(5), dp(2), dp(5), dp(2));
     tabScroll.addView(tabRow, new HorizontalScrollView.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT));
-    Button newTab = makeButton("＋");
-    newTab.setContentDescription("打开新标签页");
-    tabRow.addView(newTab, new LayoutParams(dp(38), LayoutParams.MATCH_PARENT));
-    newTab.setOnClickListener(v -> performUserOperation(this::createBrowserTab));
+    addToolbarIcon(strip, BrowserToolbarButton.Icon.ADD, "打开新标签页", 48, this::createBrowserTab);
+    addToolbarIcon(strip, BrowserToolbarButton.Icon.MENU, "浏览器菜单", 48, this::showMenu);
 
     LinearLayout nav = new LinearLayout(uiContext);
     nav.setGravity(Gravity.CENTER_VERTICAL);
-    nav.setPadding(dp(4), dp(3), dp(4), dp(3));
+    nav.setPadding(dp(4), dp(1), dp(4), dp(1));
+    nav.setBaselineAligned(false);
     toolbar.addView(nav, new LayoutParams(LayoutParams.MATCH_PARENT, dp(44)));
-    Button back = prepareButton(new BrowserToolbarButton(uiContext, BrowserToolbarButton.Icon.BACK), "");
-    back.setContentDescription("后退");
-    nav.addView(back, new LayoutParams(dp(32), LayoutParams.MATCH_PARENT));
-    back.setOnClickListener(v -> performUserOperation(this::goBack));
-    Button forward = prepareButton(new BrowserToolbarButton(uiContext, BrowserToolbarButton.Icon.FORWARD), "");
-    forward.setContentDescription("前进");
-    nav.addView(forward, new LayoutParams(dp(32), LayoutParams.MATCH_PARENT));
-    forward.setOnClickListener(v -> performUserOperation(this::goForward));
-    Button home = prepareButton(new BrowserToolbarButton(uiContext, BrowserToolbarButton.Icon.HOME), "");
-    home.setContentDescription("主页");
-    nav.addView(home, new LayoutParams(dp(32), LayoutParams.MATCH_PARENT));
-    home.setOnClickListener(v -> performUserOperation(this::openFlashHome));
-    Button reload = prepareButton(new BrowserToolbarButton(uiContext, BrowserToolbarButton.Icon.RELOAD), "");
-    reload.setContentDescription("刷新");
-    nav.addView(reload, new LayoutParams(dp(32), LayoutParams.MATCH_PARENT));
-    reload.setOnClickListener(v -> performUserOperation(this::reload));
+    back = addToolbarIcon(nav, BrowserToolbarButton.Icon.BACK, "后退", 42, this::goBack);
+    forward = addToolbarIcon(nav, BrowserToolbarButton.Icon.FORWARD, "前进", 42, this::goForward);
+    addToolbarIcon(nav, BrowserToolbarButton.Icon.HOME, "主页", 42, this::openFlashHome);
+    reload = addToolbarIcon(nav, BrowserToolbarButton.Icon.RELOAD, "刷新", 42, this::refreshOrStop);
     address = new EditText(uiContext);
     address.setSingleLine(true);
     address.setSoundEffectsEnabled(false);
     address.setTextSize(TypedValue.COMPLEX_UNIT_PX, uiTextSize(12));
     address.setTextColor(Color.WHITE);
-    address.setHintTextColor(0xffaabbd0);
+    address.setHintTextColor(0xffa7b6b6);
     address.setHint("搜索或输入网址");
     address.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
     address.setImeOptions(
@@ -330,22 +331,26 @@ public final class BrowserPanel extends LinearLayout {
     address.setShowSoftInputOnFocus(false);
     address.setSelectAllOnFocus(true);
     address.setOnFocusChangeListener((v, focused) -> { if (focused) lastImeTarget = v; });
-    address.setPadding(dp(12), dp(2), dp(10), dp(2));
-    android.graphics.drawable.GradientDrawable addressBackground =
-        new android.graphics.drawable.GradientDrawable();
-    addressBackground.setColor(0xff26374f);
-    addressBackground.setCornerRadius(dp(15));
-    address.setBackground(addressBackground);
+    address.setBackground(navigationBackground(RAISED, BASE));
+    address.setIncludeFontPadding(false);
+    address.setMinHeight(0);
+    address.setMinimumHeight(0);
+    address.setPadding(dp(12), 0, dp(10), 0);
     nav.addView(address, new LayoutParams(0, LayoutParams.MATCH_PARENT, 1f));
     address.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-    Button bookmark = prepareButton(new BrowserToolbarButton(uiContext, BrowserToolbarButton.Icon.BOOKMARKS), "");
-    bookmark.setContentDescription("收藏夹与添加书签");
-    nav.addView(bookmark, new LayoutParams(dp(32), LayoutParams.MATCH_PARENT));
-    bookmark.setOnClickListener(v -> performUserOperation(() -> showSavedPages(true)));
-    Button fullscreen = prepareButton(new BrowserToolbarButton(uiContext, BrowserToolbarButton.Icon.FULLSCREEN), "");
-    fullscreen.setContentDescription("切换全屏");
-    nav.addView(fullscreen, new LayoutParams(dp(32), LayoutParams.MATCH_PARENT));
-    fullscreen.setOnClickListener(v -> performUserOperation(this::toggleFullscreenMode));
+    addToolbarIcon(nav, BrowserToolbarButton.Icon.BOOKMARKS, "收藏夹与添加书签", 42, () -> showSavedPages(true));
+    addToolbarIcon(nav, BrowserToolbarButton.Icon.FULLSCREEN, "切换全屏", 42, this::toggleFullscreenMode);
+    nav.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> {
+      if (r - l == oldR - oldL) return;
+      int width = Math.min(54, Math.max(28, (r - l - 120) / 6));
+      for (int i = 0; i < nav.getChildCount(); i++) {
+        View child = nav.getChildAt(i);
+        if (child != address && child.getLayoutParams().width != width) {
+          child.getLayoutParams().width = width;
+          child.requestLayout();
+        }
+      }
+    });
     address.setOnEditorActionListener(
         (v, actionId, event) -> {
           if (actionId == EditorInfo.IME_ACTION_GO
@@ -375,10 +380,13 @@ public final class BrowserPanel extends LinearLayout {
         new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
     progress = new ProgressBar(uiContext, null, android.R.attr.progressBarStyleHorizontal);
     progress.setMax(100);
+    progress.setProgressTintList(ColorStateList.valueOf(ACCENT));
+    progress.setProgressBackgroundTintList(ColorStateList.valueOf(RAISED));
     FrameLayout.LayoutParams progressLp =
-        new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(2), Gravity.TOP);
+        new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(4), Gravity.TOP);
     content.addView(progress, progressLp);
     progress.setVisibility(GONE);
+    updateNavigation();
     restoreTree();
     openFlashHome();
   }
@@ -411,27 +419,28 @@ public final class BrowserPanel extends LinearLayout {
   private void createBrowserTab() {
     browserTabs.add(new BrowserTab("新标签", "nokia-browser://home"));
     activeBrowserTab = browserTabs.size() - 1;
-    renderBrowserTabs();
     openFlashHome();
   }
 
   private void selectBrowserTab(int index) {
     if (index < 0 || index >= browserTabs.size() || index == activeBrowserTab) return;
     activeBrowserTab = index;
-    BrowserTab tab = browserTabs.get(index);
-    renderBrowserTabs();
-    if (tab.url == null || tab.url.isEmpty() || "nokia-browser://home".equals(tab.url)) openFlashHome();
-    else open(tab.url);
+    loadActiveTab();
   }
 
   private void closeBrowserTab(int index) {
     if (index < 0 || index >= browserTabs.size()) return;
+    boolean closingActive = index == activeBrowserTab;
     browserTabs.remove(index);
     if (browserTabs.isEmpty()) browserTabs.add(new BrowserTab("浏览器主页", "nokia-browser://home"));
     if (activeBrowserTab > index) activeBrowserTab--;
     else if (activeBrowserTab >= browserTabs.size()) activeBrowserTab = browserTabs.size() - 1;
+    if (closingActive) loadActiveTab();
+    else renderBrowserTabs();
+  }
+
+  private void loadActiveTab() {
     BrowserTab tab = browserTabs.get(activeBrowserTab);
-    renderBrowserTabs();
     if (tab.url == null || tab.url.isEmpty() || "nokia-browser://home".equals(tab.url)) openFlashHome();
     else open(tab.url);
   }
@@ -444,29 +453,38 @@ public final class BrowserPanel extends LinearLayout {
       BrowserTab tab = browserTabs.get(index);
       LinearLayout chip = new LinearLayout(uiContext);
       chip.setGravity(Gravity.CENTER_VERTICAL);
-      chip.setPadding(dp(8), 0, dp(2), 0);
-      android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
-      bg.setColor(index == activeBrowserTab ? 0xff26374f : 0xff1d2c42);
-      bg.setCornerRadius(dp(7));
-      chip.setBackground(bg);
-      LinearLayout.LayoutParams chipLp = new LayoutParams(dp(132), LayoutParams.MATCH_PARENT);
+      boolean active = index == activeBrowserTab;
+      chip.setBackground(round(active ? FOCUSED : SURFACE, active ? ACCENT : Color.TRANSPARENT));
+      LinearLayout.LayoutParams chipLp = new LayoutParams(dp(184), LayoutParams.MATCH_PARENT);
       chipLp.rightMargin = dp(4);
       tabRow.addView(chip, chipLp);
-      TextView title = label(tab.title == null ? "新标签" : tab.title, 8, Color.WHITE);
+      TextView title = label(tab.title == null ? "新标签" : tab.title, 9, active ? ACCENT : INK);
+      tab.caption = title;
+      title.setPadding(dp(12), 0, dp(4), 0);
+      title.setFocusable(true);
+      title.setTooltipText(title.getText());
+      title.setBackground(navigationBackground(Color.TRANSPARENT, RAISED));
+      title.setActivated(active);
+      if (Build.VERSION.SDK_INT >= 30) title.setStateDescription(active ? "当前标签" : null);
+      pressMotion(title, .96f);
       title.setSingleLine(true);
       title.setEllipsize(TextUtils.TruncateAt.END);
       chip.addView(title, new LayoutParams(0, LayoutParams.MATCH_PARENT, 1f));
-      title.setOnClickListener(v -> selectBrowserTab(tabIndex));
-      Button close = makeButton("×");
-      close.setContentDescription("关闭标签 " + (tab.title == null ? "新标签" : tab.title));
-      chip.addView(close, new LayoutParams(dp(26), LayoutParams.MATCH_PARENT));
-      close.setOnClickListener(v -> closeBrowserTab(tabIndex));
+      title.setOnClickListener(v -> performUserOperation(() -> selectBrowserTab(tabIndex)));
+      tab.close = addToolbarIcon(chip, BrowserToolbarButton.Icon.CLOSE, "关闭标签 " + title.getText(),
+          36, () -> closeBrowserTab(tabIndex));
+      if (active) {
+        reveal(chip);
+        chip.post(() -> {
+          if (chip.getParent() == tabRow && tabIndex == activeBrowserTab) {
+            int left = tabScroll.getScrollX();
+            int width = tabScroll.getWidth();
+            if (chip.getLeft() < left) tabScroll.smoothScrollTo(chip.getLeft(), 0);
+            else if (chip.getRight() > left + width) tabScroll.smoothScrollTo(chip.getRight() - width, 0);
+          }
+        });
+      }
     }
-    Button newTab = makeButton("＋");
-    newTab.setContentDescription("打开新标签页");
-    tabRow.addView(newTab, new LayoutParams(dp(38), LayoutParams.MATCH_PARENT));
-    newTab.setOnClickListener(v -> performUserOperation(this::createBrowserTab));
-    tabScroll.post(() -> tabScroll.fullScroll(View.FOCUS_RIGHT));
   }
 
   /** Display the browser home page with search, quick links, and Flash entry points. */
@@ -480,45 +498,11 @@ public final class BrowserPanel extends LinearLayout {
     showingLocalPage = showingSavedPage = false;
     flashKeyboardMode = false;
     pendingMovie = "";
-    String html =
-        "<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
-            + "<title>浏览器主页</title><style>"
-            + "*{box-sizing:border-box}body{margin:0;min-height:100vh;padding:28px 20px 32px;background:radial-gradient(ellipse at 50% 0%,#203b68 0,#101d35 55%,#0b1425 100%);color:#edf4ff;font:15px sans-serif}"
-            + ".page{max-width:960px;margin:0 auto}.brand{text-align:center;margin:12px 0 22px}.logo{display:inline-flex;width:54px;height:54px;align-items:center;justify-content:center;border-radius:18px;background:linear-gradient(145deg,#77ddc4,#4ba9e4);font-size:30px;box-shadow:0 8px 22px #0005}.brand h1{font-size:25px;margin:12px 0 4px}.sub{font-size:13px;color:#aabbd4}"
-            + ".search{display:flex;gap:8px;max-width:700px;margin:0 auto 24px;padding:7px;background:#f4f7fc;border-radius:18px;box-shadow:0 8px 26px #0004}.search input{flex:1;min-width:0;border:0;outline:0;background:transparent;padding:0 12px;color:#15243a;font-size:15px}.search button{border:0;border-radius:13px;background:#1684cf;color:white;padding:11px 18px;font-weight:bold;font-size:14px}"
-            + ".section{margin:18px 0 8px;color:#d8e6fa;font-size:15px;font-weight:bold}.links{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}.link{display:flex;align-items:center;gap:10px;min-height:58px;padding:10px;background:#ffffff12;border:1px solid #ffffff18;border-radius:14px;color:#f1f6ff;text-decoration:none}.ico{display:flex;align-items:center;justify-content:center;flex:0 0 36px;width:36px;height:36px;border-radius:12px;background:#68c9dc25;font-size:20px}.name{font-size:13px;font-weight:bold}.url{margin-top:3px;color:#9fb2ce;font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}"
-            + ".tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.tool{display:block;padding:14px;border-radius:14px;color:#f4fbff;text-decoration:none;background:linear-gradient(135deg,#1876ac,#15578a);border:1px solid #72c7ed40}.tool.local{background:linear-gradient(135deg,#128a83,#176d73)}.tool strong{display:block;font-size:14px;margin-bottom:4px}.tool span{font-size:11px;color:#d0e9f2}.foot{margin-top:20px;color:#91a4c0;font-size:11px;line-height:1.6}@media(max-width:560px){body{padding:18px 12px}.links{grid-template-columns:repeat(2,minmax(0,1fr))}.brand{margin-top:8px}}</style></head><body><main class='page'>"
-            + "<header class='brand'><div class='logo'>🌐</div><h1>LinBox Browser</h1><div class='sub'>快速、安全地打开网页与本地 Flash 游戏</div></header>"
-            + "<form class='search' onsubmit=\"event.preventDefault();var q=this.q.value.trim();if(q)location.href='https://www.bing.com/search?q='+encodeURIComponent(q)\"><input name='q' type='search' placeholder='搜索或输入网址' autocomplete='off'><button type='submit'>搜索</button></form>"
-            + "<div class='section'>常用网站</div><nav class='links'>"
-            + quickLink("必应","https://www.bing.com","🔍")
-            + quickLink("百度","https://www.baidu.com","🅑")
-            + quickLink("B站","https://www.bilibili.com","📺")
-            + quickLink("GitHub","https://github.com","🐙")
-            + quickLink("知乎","https://www.zhihu.com","💡")
-            + quickLink("微博","https://weibo.com","🐦")
-            + quickLink("YouTube","https://www.youtube.com","▶️")
-            + quickLink("Wikipedia","https://www.wikipedia.org","📚")
-            + "</nav><div class='section'>浏览器工具</div><section class='tools'>"
-            + "<a class='tool local' href='nokia-browser://local-flash'><strong>🎮 打开本地 SWF</strong><span>读取已授权文件夹中的 Flash 游戏</span></a>"
-            + "<a class='tool' href='nokia-browser://local-files'><strong>📁 浏览本地 HTML / SWF</strong><span>打开文件夹并选择本地网页或游戏</span></a>"
-            + "<a class='tool' href='nokia-browser://bookmarks'><strong>⭐ 书签</strong><span>查看已保存的网页</span></a>"
-            + "<a class='tool' href='nokia-browser://history'><strong>🕘 历史记录</strong><span>重新打开最近访问的网页</span></a>"
-            + "</section><div class='foot'>网页由机身内 WebView 打开；Flash 由随应用打包的 Ruffle 播放器运行。"
-            + "<br>本地 SWF 文件夹授权会保存在设备上，重新打开浏览器后仍可读取。"
-            + "<br>" + (documentStartScriptsInstalled
-                ? "Ruffle 已在页面脚本前注册。"
-                : "此系统 WebView 不支持页面脚本前注入，部分旧网页 Flash 检测可能受限。")
-            + "</div></main></body></html>";
-    webView.loadDataWithBaseURL(APP_ORIGIN + "/home", html, "text/html", "UTF-8", null);
-    setAddress("浏览器主页");
-    setTitle("浏览器");
-  }
-
-  private static String quickLink(String name, String url, String icon) {
-    return "<a class='link' href='" + url + "'><span class='ico'>" + icon
-        + "</span><span><span class='name'>" + name + "</span><span class='url'>" + url
-        + "</span></span></a>";
+    closeManualIme();
+    releaseHeldBrowserKeys();
+    address.clearFocus();
+    webView.loadUrl(HOME_URL);
+    setAddress(HOME_URL);
   }
 
   /** Show the in-panel SAF tree browser, filtered to local SWF files. */
@@ -550,7 +534,7 @@ public final class BrowserPanel extends LinearLayout {
           "历史记录",
           "本地 HTML / SWF",
           "选择 SAF 文件夹",
-          "桌面 / 手机版",
+          desktopMode ? "切换到手机版" : "切换到桌面版",
           "按键映射（逐键设置 · " + (keyMappingEnabled ? "开" : "关") + "）",
           "Ruffle 性能优先（" + (flashPerformance ? "开" : "关") + "）",
           fullscreenMode ? "退出 LCD 全屏" : "LCD 全屏",
@@ -566,7 +550,7 @@ public final class BrowserPanel extends LinearLayout {
           "退出浏览器"
         },
         new Runnable[] {
-          this::requestAddressText,
+          () -> { requestAddressText(); openManualIme(); },
           this::goForward,
           this::goBack,
           this::reload,
@@ -710,6 +694,7 @@ public final class BrowserPanel extends LinearLayout {
       dispatchMappedKey(heldBrowserKeys.change(source, null, false, false, 0, SystemClock.uptimeMillis()));
       return true;
     }
+    if (dispatchUiKey(source, id, down, false)) return true;
     if (!hasHandsetMapping(id)) return false;
     if (!down) return true; // A menu/navigation may have already released this press.
     long now = SystemClock.uptimeMillis();
@@ -730,6 +715,87 @@ public final class BrowserPanel extends LinearLayout {
 
   private boolean isHandsetDirection(String id) {
     return "UP".equals(id) || "DOWN".equals(id) || "LEFT".equals(id) || "RIGHT".equals(id);
+  }
+
+  private boolean dispatchUiKey(String source, String control, boolean down, boolean repeat) {
+    if (!down) return heldUiKeys.remove(source);
+    if (control == null || heldBrowserKeys.hasSource(source)) return false;
+    String key = control.startsWith("STICK_") ? control.substring(6) : control;
+    boolean direction = isHandsetDirection(key);
+    if (!direction && !"A".equals(key) && !"B".equals(key)) return false;
+    // The virtual D-pad sends periodic keepalives. Only an actual repeat may move again.
+    if (heldUiKeys.contains(source) && (!repeat || !direction)) return true;
+    View overlay = content.findViewWithTag("browser-panel-overlay");
+    boolean home = HOME_URL.equals(webView.getUrl());
+    if (heldUiKeys.contains(source) && !home && overlay == null) return true;
+    if (overlay == null && !home && !(manualImeOpen && "B".equals(key))) return false;
+    if (manualImeOpen && !"B".equals(key)) {
+      // Let an editor handle horizontal caret movement, but never trap vertical navigation.
+      if (source.startsWith("hardware:") && ("LEFT".equals(key) || "RIGHT".equals(key))
+          && (findFocus() instanceof EditText || webView.hasFocus())) return false;
+      if ("A".equals(key)) {
+        heldUiKeys.add(source);
+        if (address.hasFocus()) navigateFromAddress();
+        else if (home && overlay == null) webView.evaluateJavascript("document.getElementById('go').click()", null);
+        else if (findFocus() instanceof EditText) ((EditText)findFocus()).onEditorAction(EditorInfo.IME_ACTION_DONE);
+        else closeManualIme();
+        return true;
+      }
+      closeManualIme();
+    }
+    heldUiKeys.add(source);
+    if ("B".equals(key)) {
+      onBackPressed();
+    } else if (overlay != null) {
+      navigateOverlay(overlay, key);
+    } else {
+      String command = address.hasFocus() && "DOWN".equals(key) ? "FIRST" : key;
+      if (!webView.hasFocus()) webView.requestFocus();
+      final int generation = pageGeneration;
+      final long request = ++imeGeneration;
+      webView.evaluateJavascript("window.linboxNavigate && window.linboxNavigate(" + JSONObject.quote(command) + ")",
+          result -> {
+            if (!destroyed && generation == pageGeneration && request == imeGeneration && "\"edit\"".equals(result)
+                && webView != null && webView.hasFocus()) openImeForWebEditor();
+          });
+    }
+    return true;
+  }
+
+  // Touching the virtual pad puts Android in touch mode, where getFocusables omits menu rows.
+  private void collectOverlayControls(View item, List<View> choices) {
+    if (item.getVisibility() != VISIBLE || !item.isEnabled()) return;
+    if (item instanceof ViewGroup) {
+      ViewGroup group = (ViewGroup) item;
+      for (int i = 0; i < group.getChildCount(); i++) collectOverlayControls(group.getChildAt(i), choices);
+    } else if (item instanceof EditText || (item instanceof TextView && item.isClickable())) {
+      choices.add(item);
+    }
+  }
+
+  private void highlightOverlayControl(View next) {
+    selectNavigationControl(next);
+    if (!next.isInTouchMode() || next instanceof EditText) next.requestFocus();
+    next.requestRectangleOnScreen(new android.graphics.Rect(0, 0, next.getWidth(), next.getHeight()), true);
+  }
+
+  private void navigateOverlay(View overlay, String key) {
+    ArrayList<View> choices = new ArrayList<>();
+    collectOverlayControls(overlay, choices);
+    if (choices.isEmpty()) return;
+    int index = choices.indexOf(lastControlFocus);
+    if (index < 0) index = choices.indexOf(overlay.findFocus());
+    if (index < 0) index = 0;
+    if ("A".equals(key)) {
+      View item = choices.get(index);
+      if (item instanceof EditText) openManualIme();
+      else item.performClick();
+      return;
+    } else {
+      int step = "UP".equals(key) || "LEFT".equals(key) ? -1 : 1;
+      index = Math.max(0, Math.min(choices.size() - 1, index + step));
+    }
+    highlightOverlayControl(choices.get(index));
   }
 
   private void postHandsetDirectionWatchdog() {
@@ -767,6 +833,7 @@ public final class BrowserPanel extends LinearLayout {
       return true;
     }
     String control = BrowserKeyMapping.controlForEvent(event.getKeyCode());
+    if (dispatchUiKey(source, control, down, event.getRepeatCount() > 0)) return true;
     if (!hasHandsetMapping(control)) return false;
     if (!down) return true;
     dispatchMappedKey(heldBrowserKeys.change(source, keyMappings.target(control), true,
@@ -897,9 +964,11 @@ public final class BrowserPanel extends LinearLayout {
     View overlay = content.findViewWithTag("browser-panel-overlay");
     if (overlay == null) return;
     String label = BrowserKeyMapping.label(control) + "\n";
-    for (View view : overlay.getFocusables(View.FOCUS_FORWARD)) {
+    ArrayList<View> choices = new ArrayList<>();
+    collectOverlayControls(overlay, choices);
+    for (View view : choices) {
       if (view instanceof TextView && ((TextView) view).getText().toString().startsWith(label)) {
-        selectNavigationControl(view); view.requestFocusFromTouch(); break;
+        highlightOverlayControl(view); break;
       }
     }
   }
@@ -1062,17 +1131,20 @@ public final class BrowserPanel extends LinearLayout {
 
   /** The shell overlay owns subsequent key-up events; release page input before it opens. */
   public void releaseInputForOverlay() {
+    heldUiKeys.clear();
     closeManualIme();
     releaseHeldBrowserKeys();
     if (rendererViewport != null) rendererViewport.releaseGesture();
   }
 
   public void releaseInputForWindowFocusLoss() {
+    heldUiKeys.clear();
     releaseHeldBrowserKeys();
     if (rendererViewport != null) rendererViewport.releaseGesture();
   }
 
   public void onPause() {
+    heldUiKeys.clear();
     try { CookieManager.getInstance().flush(); } catch (RuntimeException ignored) { }
     diagnostics.persist();
     if (rendererViewport != null) rendererViewport.releaseGesture();
@@ -1341,10 +1413,17 @@ public final class BrowserPanel extends LinearLayout {
             if (rendererViewport != null) rendererViewport.resetZoom();
             if (pendingJsDialogCancel != null) hideInternalPage();
             historyRecorded = false;
-            progress.setVisibility(VISIBLE);
-            progress.setProgress(5);
+            showProgress(5);
+            if (!browserTabs.isEmpty() && isWebUrl(url)) {
+              browserTabs.get(activeBrowserTab).url = HOME_URL.equals(url) ? "nokia-browser://home" : url;
+            }
             setAddress(url);
             if (host != null) host.onNavigationChanged(url);
+          }
+
+          @Override
+          public void doUpdateVisitedHistory(WebView v, String url, boolean isReload) {
+            updateNavigation();
           }
 
           @Override
@@ -1383,8 +1462,7 @@ public final class BrowserPanel extends LinearLayout {
               fallbackBootstrapGeneration = pageGeneration;
               injectRufflePolyfill(v, url);
             }
-            progress.setProgress(100);
-            progress.setVisibility(GONE);
+            showProgress(100);
             if (!historyRecorded && isWebUrl(url)) {
               recordHistory(url, v.getTitle());
               historyRecorded = true;
@@ -1406,7 +1484,7 @@ public final class BrowserPanel extends LinearLayout {
                   && code != ERROR_TIMEOUT
                   && code != ERROR_FAILED_SSL_HANDSHAKE
                   && code != ERROR_IO) return;
-              progress.setVisibility(GONE);
+              showProgress(100);
               message(
                   "网页加载失败",
                   error.getDescription() == null
@@ -1465,7 +1543,7 @@ public final class BrowserPanel extends LinearLayout {
               rendererViewport = new BrowserZoomLayout(uiContext, webView, rendererDensity);
               content.addView(rendererViewport, 0,
                   new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-              progress.setVisibility(GONE);
+              showProgress(100);
               setTitle("网页进程已停止");
               Runnable retry = () -> {
                 if (!failedMovie.isEmpty()) {
@@ -1489,9 +1567,7 @@ public final class BrowserPanel extends LinearLayout {
         new WebChromeClient() {
           @Override
           public void onProgressChanged(WebView v, int value) {
-            progress.setProgress(value);
-            progress.setVisibility(value >= 100 ? GONE : VISIBLE);
-            setTitle(value < 100 ? "浏览器 " + value + "%" : v.getTitle());
+            showProgress(value);
           }
 
           @Override
@@ -1561,7 +1637,7 @@ public final class BrowserPanel extends LinearLayout {
             customVideoView = view;
             customVideoCallback = callback;
             toolbar.setVisibility(GONE);
-            progress.setVisibility(GONE);
+            showProgress(100);
             closeManualIme();
             releaseHeldBrowserKeys();
             notifyFullscreenChanged();
@@ -1645,7 +1721,12 @@ public final class BrowserPanel extends LinearLayout {
     }
     String scheme = uri.getScheme();
     if ("nokia-browser".equalsIgnoreCase(scheme)) {
-      if ("local-flash".equals(uri.getHost())) openLocalFlash();
+      if ("search".equals(uri.getHost())) {
+        if (webView != null && HOME_URL.equals(webView.getUrl()) && uri.isHierarchical()) {
+          String query = uri.getQueryParameter("q");
+          if (!TextUtils.isEmpty(query)) open(query);
+        }
+      } else if ("local-flash".equals(uri.getHost())) openLocalFlash();
       else if ("local-files".equals(uri.getHost())) showLocalBrowser(false, null);
       else if ("bookmarks".equals(uri.getHost())) showSavedPages(true);
       else if ("history".equals(uri.getHost())) showSavedPages(false);
@@ -1664,6 +1745,21 @@ public final class BrowserPanel extends LinearLayout {
   }
 
   private WebResourceResponse interceptLocalResource(Uri uri) {
+    // Serve the start page through the existing virtual HTTPS origin, including reload/back.
+    if ("https".equals(uri.getScheme()) && APP_HOST.equals(uri.getAuthority())) {
+      String path = uri.getEncodedPath();
+      if ("/home".equals(path) || (path != null && path.matches("/browser-home/[a-z0-9-]+\\.(svg|png)"))) {
+        boolean home = "/home".equals(path);
+        String file = home ? "browser-home/index.html" : path.substring(1);
+        String mime = home ? "text/html" : file.endsWith(".svg") ? "image/svg+xml" : "image/png";
+        try {
+          return new WebResourceResponse(mime, home ? "UTF-8" : null, activity.getAssets().open(file));
+        } catch (IOException missing) {
+          return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", null,
+              new ByteArrayInputStream(new byte[0]));
+        }
+      }
+    }
     return flashResources.interceptLocal(activity, uri);
   }
 
@@ -1692,6 +1788,7 @@ public final class BrowserPanel extends LinearLayout {
 
   private void openRemoteSwf(String url) {
     if (destroyed) return;
+    renderBrowserTabs();
     hideInternalPage();
     showingLocalPage = showingSavedPage = false;
     pendingMovie = url;
@@ -1775,16 +1872,19 @@ public final class BrowserPanel extends LinearLayout {
     page.setTag("browser-panel-overlay");
     LinearLayout box = new LinearLayout(uiContext);
     box.setOrientation(VERTICAL);
-    box.setBackgroundColor(0xfff2f7fc);
+    box.setBackgroundColor(BASE);
+    reveal(box);
     page.addView(
         box, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
     LinearLayout head = new LinearLayout(uiContext);
     head.setGravity(Gravity.CENTER_VERTICAL);
     head.setPadding(dp(5), 0, dp(5), 0);
-    head.setBackgroundColor(PALE);
+    head.setBackgroundColor(RAISED);
     box.addView(head, new LayoutParams(LayoutParams.MATCH_PARENT, dp(48)));
     addButton(head, "‹", 0.6f, this::localParent);
-    TextView caption = label("本地文件 · SAF", 13, INK);
+    TextView caption = label("本地文件", 12, ACCENT);
+    caption.setSingleLine(true);
+    caption.setGravity(Gravity.CENTER);
     head.addView(caption, new LayoutParams(0, LayoutParams.MATCH_PARENT, 1f));
     addButton(head, "文件夹", 1f, this::requestTree);
     addButton(head, "关闭", 0.8f, this::hideInternalPage);
@@ -1818,9 +1918,9 @@ public final class BrowserPanel extends LinearLayout {
           && (swfOnly ? !isSwf : !(isHtml || isSwf || fileChooserCallback != null))) continue;
       if (++shown > 350) break;
       String icon = child.isDirectory() ? "📁 " : isSwf ? "▶ " : "▤ ";
-      TextView row = label(icon + name, 13, Color.BLACK);
+      TextView row = label(icon + name, 12, INK);
       row.setPadding(dp(8), dp(8), dp(5), dp(8));
-      prepareNavigationRow(row, shown % 2 == 0 ? Color.WHITE : 0xffedf3f8);
+      prepareNavigationRow(row, shown % 2 == 0 ? SURFACE : BASE);
       if (firstRow == null) firstRow = row;
       row.setMinHeight(dp(48));
        list.addView(row, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
@@ -1841,11 +1941,9 @@ public final class BrowserPanel extends LinearLayout {
     content.removeAllViews();
     content.addView(
         page, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+    updateNavigation();
     if (progress.getParent() == null) content.addView(progress);
-    if (firstRow != null) {
-      selectNavigationControl(firstRow);
-      firstRow.requestFocusFromTouch();
-    }
+    if (firstRow != null) highlightOverlayControl(firstRow);
   }
 
   private void chooseLocalDocument(DocumentFile file) {
@@ -1997,16 +2095,23 @@ public final class BrowserPanel extends LinearLayout {
       cancelPendingJsDialog();
     FrameLayout overlay = new FrameLayout(uiContext);
     overlay.setTag("browser-panel-overlay");
-    overlay.setBackgroundColor(0xdd001132);
+    overlay.setBackgroundColor(BASE);
     LinearLayout box = new LinearLayout(uiContext);
     box.setOrientation(VERTICAL);
-    box.setBackgroundColor(0xfff4f8fc);
+    box.setBackgroundColor(BASE);
+    reveal(box);
     overlay.addView(
         box, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-    TextView heading = label(title, 16, Color.WHITE);
-    heading.setPadding(dp(8), 0, dp(8), 0);
-    heading.setBackgroundColor(BLUE);
-    box.addView(heading, new LayoutParams(LayoutParams.MATCH_PARENT, dp(48)));
+    LinearLayout header = new LinearLayout(uiContext);
+    header.setBackgroundColor(RAISED);
+    box.addView(header, new LayoutParams(LayoutParams.MATCH_PARENT, dp(48)));
+    TextView heading = label(title, 13, ACCENT);
+    heading.setPadding(dp(18), 0, dp(8), 0);
+    heading.setSingleLine(true);
+    heading.setEllipsize(TextUtils.TruncateAt.END);
+    header.addView(heading, new LayoutParams(0, LayoutParams.MATCH_PARENT, 1f));
+    addToolbarIcon(header, BrowserToolbarButton.Icon.CLOSE, "关闭", 52, this::hideInternalPage)
+        .setBackground(navigationBackground(Color.TRANSPARENT, RAISED, true));
     if (message != null && !message.isEmpty()) {
       ScrollView messageScroll = new ScrollView(uiContext);
       TextView text = label(message, 13, INK);
@@ -2026,9 +2131,13 @@ public final class BrowserPanel extends LinearLayout {
     TextView firstRow = null;
     for (int i = 0; i < entries.length; i++) {
       final Runnable action = actions[i];
-      TextView row = label(entries[i], 13, INK);
-      row.setPadding(dp(9), dp(8), dp(8), dp(8));
-      prepareNavigationRow(row, i % 2 == 0 ? Color.WHITE : 0xffedf3f8);
+      TextView row = label(entries[i], 12, INK);
+      row.setPadding(dp(18), dp(8), dp(16), dp(8));
+      if (entries[i].contains("\n")) {
+        row.setMaxLines(2);
+        row.setEllipsize(TextUtils.TruncateAt.END);
+      }
+      prepareNavigationRow(row, i % 2 == 0 ? SURFACE : BASE);
       row.setMinHeight(dp(64));
       rows.addView(
           row,
@@ -2045,10 +2154,8 @@ public final class BrowserPanel extends LinearLayout {
     content.addView(
         overlay,
         new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-    if (firstRow != null) {
-      selectNavigationControl(firstRow);
-      firstRow.requestFocusFromTouch();
-    }
+    updateNavigation();
+    if (firstRow != null) highlightOverlayControl(firstRow);
   }
 
   private boolean hideInternalPage() {
@@ -2063,6 +2170,7 @@ public final class BrowserPanel extends LinearLayout {
     }
     cancelPendingJsDialog();
     content.removeView(overlay);
+    updateNavigation();
     if (rendererViewport != null && rendererViewport.getParent() == null)
       content.addView(
           rendererViewport,
@@ -2111,11 +2219,13 @@ public final class BrowserPanel extends LinearLayout {
   }
 
   private void checkEditableWebFocus() {
-    if (webView == null || destroyed) return;
+    if (webView == null || destroyed || !webView.hasFocus()) return;
+    final long request = imeGeneration;
     webView.evaluateJavascript(
         "(function(){var e=document.activeElement;if(!e)return false;var t=(e.tagName||'').toLowerCase();return t==='input'||t==='textarea'||e.isContentEditable===true;})()",
         value -> {
-          if (!destroyed && "true".equals(value) && webView.hasFocus()) openImeForWebEditor();
+          if (!destroyed && request == imeGeneration && "true".equals(value)
+              && webView != null && webView.hasFocus()) openImeForWebEditor();
         });
   }
 
@@ -2348,7 +2458,10 @@ public final class BrowserPanel extends LinearLayout {
     input.setShowSoftInputOnFocus(false);
     input.setOnFocusChangeListener(
         (view, focused) -> {
-          if (focused) lastImeTarget = view;
+          if (focused) {
+            lastImeTarget = view;
+            selectNavigationControl(view);
+          }
         });
     input.setImeOptions(
         (multiline ? EditorInfo.IME_ACTION_NONE : EditorInfo.IME_ACTION_DONE)
@@ -2364,18 +2477,23 @@ public final class BrowserPanel extends LinearLayout {
     rememberFocusBeforeInternalPage();
     FrameLayout overlay = new FrameLayout(uiContext);
     overlay.setTag("browser-panel-overlay");
-    overlay.setBackgroundColor(0xdd001132);
+    overlay.setBackgroundColor(BASE);
     LinearLayout box = new LinearLayout(uiContext);
     box.setOrientation(VERTICAL);
     box.setPadding(dp(8), dp(8), dp(8), dp(8));
-    box.setBackgroundColor(0xfff4f8fc);
+    box.setBackgroundColor(SURFACE);
+    reveal(box);
     overlay.addView(
         box,
         new FrameLayout.LayoutParams(
             LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER));
     TextView heading = label(title, 15, INK);
     box.addView(heading, new LayoutParams(LayoutParams.MATCH_PARENT, dp(48)));
-    input.setTextColor(Color.BLACK);
+    input.setTextColor(INK);
+    input.setBackground(navigationBackground(RAISED, BASE, true));
+    input.setIncludeFontPadding(false);
+    input.setGravity(Gravity.START | (multiline ? Gravity.TOP : Gravity.CENTER_VERTICAL));
+    input.setPadding(12, multiline ? 8 : 0, 12, multiline ? 8 : 0);
     input.setTextSize(TypedValue.COMPLEX_UNIT_PX, uiTextSize(14));
     box.addView(input, new LayoutParams(LayoutParams.MATCH_PARENT, dp(multiline ? 112 : 56)));
     Runnable confirm =
@@ -2417,6 +2535,7 @@ public final class BrowserPanel extends LinearLayout {
     content.addView(
         overlay,
         new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+    updateNavigation();
     selectNavigationControl(input);
     lastImeTarget = input;
     input.requestFocusFromTouch();
@@ -2461,6 +2580,7 @@ public final class BrowserPanel extends LinearLayout {
   public void onWindowFocusChanged(boolean hasWindowFocus) {
     super.onWindowFocusChanged(hasWindowFocus);
     if (!hasWindowFocus && !destroyed) {
+      heldUiKeys.clear();
       if (webView != null) webView.evaluateJavascript("window.__nokiaReleaseHandsetKeys&&window.__nokiaReleaseHandsetKeys()", null);
       releaseHeldBrowserKeys();
       if (rendererViewport != null) rendererViewport.releaseGesture();
@@ -2505,10 +2625,30 @@ public final class BrowserPanel extends LinearLayout {
     if (webView != null) webView.reload();
   }
 
+  private void updateNavigation() {
+    boolean overlay = content.findViewWithTag("browser-panel-overlay") != null;
+    back.setEnabled(overlay || (webView != null && webView.canGoBack()));
+    forward.setEnabled(!overlay && webView != null && webView.canGoForward());
+  }
+
+  private void showProgress(int value) {
+    boolean loading = value < 100;
+    progress.setProgress(value, loading && value > progress.getProgress());
+    progress.setVisibility(loading ? VISIBLE : GONE);
+    reload.setLoading(loading);
+    updateNavigation();
+  }
+
+  private void refreshOrStop() {
+    hideInternalPage();
+    if (progress.getVisibility() == VISIBLE) stopLoading();
+    else reload();
+  }
+
   private void stopLoading() {
     if (webView != null) {
       webView.stopLoading();
-      progress.setVisibility(GONE);
+      showProgress(100);
     }
   }
 
@@ -2606,7 +2746,7 @@ public final class BrowserPanel extends LinearLayout {
 
   private void setAddress(String value) {
     if (address == null || value == null) return;
-    if (!address.hasFocus()) address.setText(value);
+    if (!address.hasFocus()) address.setText(HOME_URL.equals(value) ? "" : value);
   }
 
   private void setTitle(String value) {
@@ -2617,9 +2757,15 @@ public final class BrowserPanel extends LinearLayout {
       tab.title = value.length() > 18 ? value.substring(0, 17) + "…" : value;
       if (webView != null && !TextUtils.isEmpty(webView.getUrl())) {
         String url = webView.getUrl();
-        if (isWebUrl(url) || url.startsWith("nokia-browser:")) tab.url = url;
+        if (HOME_URL.equals(url)) tab.url = "nokia-browser://home";
+        else if (isWebUrl(url) || url.startsWith("nokia-browser:")) tab.url = url;
       }
-      renderBrowserTabs();
+      if (tab.caption != null) {
+        tab.caption.setText(tab.title);
+        tab.caption.setTooltipText(value);
+        tab.close.setContentDescription("关闭标签 " + tab.title);
+        tab.close.setTooltipText(tab.close.getContentDescription());
+      }
     }
     if (host != null) host.onTitleChanged(value);
   }
@@ -2642,29 +2788,56 @@ public final class BrowserPanel extends LinearLayout {
     }
   }
 
-  private android.graphics.drawable.StateListDrawable navigationBackground(
-      int normal, int focused) {
+  private static GradientDrawable round(int fill, int stroke) {
+    GradientDrawable shape = new GradientDrawable();
+    shape.setColor(fill);
+    shape.setCornerRadius(8f);
+    shape.setStroke(2, stroke);
+    return shape;
+  }
+
+  private static void reveal(View view) {
+    view.setAlpha(.5f);
+    view.setTranslationY(8f);
+    view.animate().alpha(1f).translationY(0f).setDuration(160).start();
+  }
+
+  private static void pressMotion(View view, float pressedScale) {
+    android.animation.StateListAnimator motion = new android.animation.StateListAnimator();
+    for (boolean down : new boolean[] {true, false}) {
+      float scale = down ? pressedScale : 1f;
+      android.animation.ObjectAnimator animation = android.animation.ObjectAnimator.ofPropertyValuesHolder(view,
+          android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, scale),
+          android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y, scale));
+      animation.setDuration(down ? 70 : 150);
+      motion.addState(down ? new int[] {android.R.attr.state_pressed} : new int[0], animation);
+    }
+    view.setStateListAnimator(motion);
+  }
+
+  private android.graphics.drawable.RippleDrawable navigationBackground(int normal, int focused) {
+    return navigationBackground(normal, focused, false);
+  }
+
+  private android.graphics.drawable.RippleDrawable navigationBackground(int normal, int focused, boolean trackSelection) {
     android.graphics.drawable.StateListDrawable background =
         new android.graphics.drawable.StateListDrawable();
-    background.addState(
-        new int[] {android.R.attr.state_pressed},
-        new android.graphics.drawable.ColorDrawable(PALE));
-    background.addState(
-        new int[] {android.R.attr.state_focused},
-        new android.graphics.drawable.ColorDrawable(focused));
-    background.addState(
-        new int[] {android.R.attr.state_selected},
-        new android.graphics.drawable.ColorDrawable(focused));
-    background.addState(new int[0], new android.graphics.drawable.ColorDrawable(normal));
-    return background;
+    background.addState(new int[] {android.R.attr.state_pressed}, round(FOCUSED, ACCENT));
+    if (trackSelection) background.addState(new int[] {android.R.attr.state_selected}, round(FOCUSED, ACCENT));
+    background.addState(new int[] {android.R.attr.state_focused}, round(focused, ACCENT));
+    background.addState(new int[] {android.R.attr.state_hovered}, round(RAISED, ACCENT));
+    background.addState(new int[0], round(normal, Color.TRANSPARENT));
+    return new android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x4855f3c5),
+        background, round(Color.WHITE, Color.WHITE));
   }
 
   private void prepareNavigationRow(TextView row, int normalBackground) {
     int normalText = row.getCurrentTextColor();
     row.setFocusable(true);
-    row.setFocusableInTouchMode(true);
+    row.setFocusableInTouchMode(false);
     row.setSoundEffectsEnabled(false);
-    row.setBackground(navigationBackground(normalBackground, BLUE));
+    row.setBackground(navigationBackground(normalBackground, FOCUSED, true));
+    pressMotion(row, .985f);
     row.setTextColor(
         new android.content.res.ColorStateList(
             new int[][] {
@@ -2673,7 +2846,7 @@ public final class BrowserPanel extends LinearLayout {
               new int[] {android.R.attr.state_selected},
               new int[0]
             },
-            new int[] {INK, Color.WHITE, Color.WHITE, normalText}));
+            new int[] {INK, ACCENT, ACCENT, normalText}));
     row.setOnFocusChangeListener(
         (v, focused) -> {
           if (focused) {
@@ -2684,13 +2857,15 @@ public final class BrowserPanel extends LinearLayout {
         });
   }
 
-  private void addToolbarIcon(LinearLayout parent, BrowserToolbarButton.Icon icon,
+  private BrowserToolbarButton addToolbarIcon(LinearLayout parent, BrowserToolbarButton.Icon icon,
       String description, int width, Runnable action) {
-    Button button = prepareButton(new BrowserToolbarButton(uiContext, icon), "");
+    BrowserToolbarButton button = new BrowserToolbarButton(uiContext, icon);
+    prepareButton(button, "");
     button.setContentDescription(description);
     if (Build.VERSION.SDK_INT >= 26) button.setTooltipText(description);
     parent.addView(button, new LayoutParams(dp(width), LayoutParams.MATCH_PARENT));
     button.setOnClickListener(v -> performUserOperation(action));
+    return button;
   }
 
   private Button makeButton(String text) {
@@ -2699,7 +2874,7 @@ public final class BrowserPanel extends LinearLayout {
 
   private Button prepareButton(Button button, String text) {
     button.setFocusable(true);
-    button.setFocusableInTouchMode(true);
+    button.setFocusableInTouchMode(false);
     button.setSoundEffectsEnabled(false);
     button.setText(text);
     button.setTextColor(Color.WHITE);
@@ -2710,16 +2885,18 @@ public final class BrowserPanel extends LinearLayout {
     button.setMinHeight(0);
     button.setMinimumHeight(0);
     button.setPadding(dp(2), 0, dp(2), 0);
-    button.setBackground(navigationBackground(0x33204173, PALE));
+    button.setBackground(navigationBackground(text.isEmpty() ? Color.TRANSPARENT : FOCUSED, RAISED, !text.isEmpty()));
+    button.setElevation(0);
+    pressMotion(button, text.isEmpty() ? .86f : .96f);
     button.setTextColor(
         new android.content.res.ColorStateList(
             new int[][] {
+              new int[] {-android.R.attr.state_enabled},
               new int[] {android.R.attr.state_pressed},
               new int[] {android.R.attr.state_focused},
-              new int[] {android.R.attr.state_selected},
               new int[0]
             },
-            new int[] {INK, INK, INK, Color.WHITE}));
+            new int[] {0xff647374, ACCENT, ACCENT, INK}));
     button.setOnFocusChangeListener(
         (v, focused) -> {
           if (focused) selectNavigationControl(v);

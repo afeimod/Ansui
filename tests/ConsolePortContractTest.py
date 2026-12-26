@@ -38,7 +38,7 @@ class ConsolePortContractTest(unittest.TestCase):
         self.assertIn('openFiles("console-folder",true', activity)
         self.assertIn('importConsoleFolder(new File(uri.getPath())', activity)
         self.assertIn('ArrayDeque<File>', activity)
-        self.assertIn('drawSmallConsoleMenuIcon(x+118', view)
+        self.assertIn('void library(){', (ROOT / 'app/src/main/java/com/ansui/launcher/ConsoleUi.java').read_text())
         self.assertIn('smallConsoleGame(){', view)
 
     def test_game_run_surface_and_home_menu_are_separate_pages(self):

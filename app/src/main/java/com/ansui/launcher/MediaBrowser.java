@@ -550,7 +550,7 @@ public final class MediaBrowser {
             drawAlbums();
             return;
         }
-        if (status.length() > 0) v.text(status, 640, 190, 24, v.ink(), true);
+        if (status.length() > 0) v.library.label(status,790,141,226,18,v.ink(),false);
         if (items.isEmpty() && status.length() == 0) {
             v.text("没有找到媒体文件。", 640, 285, 28, v.ink(), true);
         }
@@ -563,20 +563,19 @@ public final class MediaBrowser {
             final int index = start + i;
             if (index >= visible.size()) break;
             final MediaItem item = visible.get(index);
-            final float x = 76 + (i % 4) * 286;
-            final float y = 178 + (i / 4) * 190;
-            v.fill(x, y, x + 266, y + 151, v.dark ? 0xff3c3c3c : Color.WHITE);
+            final float x = 72 + (i % 4) * 286;
+            final float y = 180 + (i / 4) * 190;
+            v.library.tile("mediaItem" + i, x, y, 270, 174, () -> select(item));
             if (item.thumb != null) {
-                v.image(item.thumb, x + 4, y + 4, 258, 127);
+                v.library.art(item.thumb, x + 7, y + 7, 256, 128, true);
             } else {
                 v.fill(x + 4, y + 4, x + 262, y + 131, v.dark ? 0xff505050 : 0xffd8d8d8);
                 v.text(item.thumbLoading ? "读取缩略图…" : (item.video ? "▶ 视频" : "图片"),
                         x + 133, y + 75, 22, v.dark ? Color.WHITE : 0xff666666, true);
                 if (!item.thumbLoading) loadThumbnail(item);
             }
-            String caption = trim(item.album == null ? item.name : item.album + " · " + item.name, 25);
-            v.text(caption, x + 6, y + 148, 18, v.ink(), false);
-            v.hit("mediaItem" + i, x, y, 266, 151, () -> select(item));
+            String caption = item.album == null ? item.name : item.album + " · " + item.name;
+            v.library.label(caption, x + 12, y + 161, 246, 18, v.ink(), false);
         }
         v.button("mediaPrev", "上一页", 355, 572, 220, 52,
                 () -> { pageIndex = Math.max(0, pageIndex - 1); v.invalidate(); });
@@ -620,9 +619,11 @@ public final class MediaBrowser {
             int index = albumsPage * 6 + row;
             if (index >= names.size()) break;
             final String album = names.get(index);
-            v.row("mediaAlbum" + row, trim(album, 28), null, 125, 175 + row * 62, 1030, () -> {
+            float x = 72 + (row % 2) * 574, y = 185 + (row / 2) * 126;
+            v.library.tile("mediaAlbum" + row, x, y, 552, 106, () -> {
                 albumFilter = album; pageIndex = 0; v.invalidate();
             });
+            v.library.label(album, x + 24, y + 62, 504, 24, v.ink(), true);
         }
         v.button("mediaAlbumPrev", "上一页", 250, 578, 220, 48,
                 () -> { albumsPage = Math.max(0, albumsPage - 1); v.invalidate(); });

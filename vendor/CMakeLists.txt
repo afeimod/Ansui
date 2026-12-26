@@ -419,6 +419,9 @@ set(BOOST_INCLUDE_LIBRARIES algorithm icl pool container heap asio headers
     process filesystem crc variant pfr)
 
 AddJsonPackage(boost)
+if(BOOST_UNORDERED_DISABLE_NEON)
+    add_compile_definitions(BOOST_UNORDERED_DISABLE_NEON)
+endif()
 
 # really annoying thing where boost::headers doesn't work with cpm
 # TODO(crueter) investigate

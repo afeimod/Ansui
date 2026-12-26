@@ -3,10 +3,13 @@ package com.linbox.apps.browser
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -28,6 +31,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -1080,52 +1084,57 @@ private fun BrowserHomePage(onNavigate: (String) -> Unit) {
                 .padding(horizontal = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(30.dp))
 
-        // ===== 桌面浏览器标识 =====
+        // ===== Modern browser identity =====
         Box(
             modifier = Modifier
-                .size(40.dp)
-                .background(MaterialTheme.colorScheme.surface).border(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                .size(68.dp)
+                .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(22.dp))
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(22.dp)),
             contentAlignment = Alignment.Center
         ) {
             Image(
                 painter = painterResource(R.drawable.linbrowser),
                 contentDescription = "LinBrowser",
-                modifier = Modifier.size(32.dp)
+                modifier = Modifier.size(46.dp)
             )
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(12.dp))
         Text(
             text = "LinBrowser",
             color = fg,
-            fontSize = 18.sp,
+            fontSize = 25.sp,
             fontWeight = FontWeight.Bold
         )
 
+        Spacer(Modifier.height(24.dp))
+
+        Text("探索灵感，开启新旅程", color = fgSecondary, fontSize = 13.sp)
         Spacer(Modifier.height(16.dp))
 
-        // ===== 浏览器主题搜索框 =====
+        // ===== Floating search card =====
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(32.dp)
-                .background(searchBarBg).border(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                .padding(horizontal = 14.dp),
+                .height(58.dp)
+                .background(searchBarBg, RoundedCornerShape(20.dp))
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp))
+                .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
                 Icons.Default.Search,
                 contentDescription = "搜索",
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(19.dp)
+                modifier = Modifier.size(22.dp)
             )
             Spacer(Modifier.width(10.dp))
             BasicTextField(
                 value = searchText,
                 onValueChange = { searchText = it },
                 singleLine = true,
-                textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp),
+                textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 15.sp),
                     cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { submitSearch() }),
@@ -1141,14 +1150,14 @@ private fun BrowserHomePage(onNavigate: (String) -> Unit) {
             // 搜索引擎标签（点击同样触发搜索）
             Box(
                 modifier = Modifier
-                    .background(MaterialTheme.colorScheme.surface).border(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(14.dp))
                     .clickable { submitSearch() }
-                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
             ) {
                 Text(
                     "搜索",
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.Medium
                 )
             }
@@ -1157,10 +1166,10 @@ private fun BrowserHomePage(onNavigate: (String) -> Unit) {
             "输入关键词搜索 · 输入网址直达",
             color = fgSecondary,
             fontSize = 11.sp,
-            modifier = Modifier.padding(top = 8.dp)
+            modifier = Modifier.padding(top = 10.dp)
         )
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(28.dp))
 
         BrowserHomeQuickLinks(onNavigate = onNavigate, dark = com.linbox.core.theme.LocalWinTheme.current.isDark || onBg)
         Spacer(Modifier.height(12.dp))
@@ -1517,17 +1526,22 @@ private fun QuickLinkItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed) 0.91f else 1f, spring(), label = "shortcut-press")
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
-            .clickable(onClick = onClick)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .clickable(interactionSource = interaction, indication = androidx.compose.material.ripple.rememberRipple(), onClick = onClick)
             .padding(vertical = 4.dp)
     ) {
-        // Compact desktop shortcut; custom images remain unchanged.
+        // Rounded shortcut tile with a responsive press animation.
         Box(
             modifier = Modifier
-                .size(30.dp)
-                .background(MaterialTheme.colorScheme.surface).border(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                .size(54.dp)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(18.dp))
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp)),
             contentAlignment = Alignment.Center
         ) {
             val iconBitmap = remember(link.iconPath) { link.iconPath?.let(::decodeSiteIcon) }
@@ -1536,17 +1550,18 @@ private fun QuickLinkItem(
                     bitmap = iconBitmap.asImageBitmap(),
                     contentDescription = link.name,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(24.dp)
+                    modifier = Modifier.size(34.dp)
                 )
             } else {
-                Text(link.emoji.ifBlank { "🌐" }, fontSize = 18.sp)
+                Text(link.emoji.ifBlank { "🌐" }, fontSize = 25.sp)
             }
         }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(9.dp))
         Text(
             text = link.name,
             color = if (dark) Color.White else MaterialTheme.colorScheme.onSurface,
-            fontSize = 12.sp,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
             maxLines = 1
         )
     }
@@ -1565,7 +1580,7 @@ private fun BrowserBottomBar(
 ) {
     Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
         Row(
-            modifier = Modifier.fillMaxWidth().height(36.dp).border(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier.fillMaxWidth().height(54.dp).border(1.dp, MaterialTheme.colorScheme.outlineVariant),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -1593,8 +1608,14 @@ private fun BrowserBottomAction(
     enabled: Boolean,
     onClick: () -> Unit
 ) {
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed) 0.88f else 1f, spring(), label = "toolbar-press")
     Column(
-        modifier = Modifier.widthIn(min = 42.dp).fillMaxHeight().padding(2.dp).background(MaterialTheme.colorScheme.surface).border(1.dp, MaterialTheme.colorScheme.outlineVariant).clickable(enabled = enabled, onClick = onClick),
+        modifier = Modifier.widthIn(min = 52.dp).fillMaxHeight().padding(3.dp)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(14.dp))
+            .clickable(enabled = enabled, interactionSource = interaction, indication = androidx.compose.material.ripple.rememberRipple(), onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {

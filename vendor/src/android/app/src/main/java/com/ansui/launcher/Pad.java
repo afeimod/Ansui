@@ -172,8 +172,8 @@ final class Pad {
     void reloadLayout(){for(Key k:keys)centerDefault(k);v.invalidate();}
     void resetLayout(){android.content.SharedPreferences.Editor e=v.prefs.edit();for(Key k:keys){k.x=DEFAULT[k.id][0];k.y=DEFAULT[k.id][1];e.remove("padX_"+k.id).remove("padY_"+k.id).remove("bodyX_"+k.id).remove("bodyY_"+k.id).remove("bodySize_"+k.id).remove("padSize_"+k.id);}e.putBoolean("bodyLayoutEdit",false).putBoolean("layoutEdit",false).apply();bodyEditMode=false;editMode=false;v.toast("按键布局已恢复默认");v.invalidate();}
     void axis(int index,float x,float y){Key k=keys[index];k.tx=26*x;k.ty=26*y;k.pulse=SystemClock.uptimeMillis()+90;if(v.inputListener!=null)v.inputListener.axis(index,Math.max(-1,Math.min(1,x)),Math.max(-1,Math.min(1,y)));v.invalidate();}
-    private void fire(Key k,boolean down){if(k.id<2&&!k.stickClicked)return;if(v.inputListener!=null)v.inputListener.button(k.id,down);else if(down)v.padAction(k.code);}
-    private void updateAnalogDirection(Key k,int next){if(k.dir==next)return;k.dir=next;k.repeat=SystemClock.uptimeMillis()+350;if(next!=0&&v.inputListener==null)v.padAction(next);}
+    private void fire(Key k,boolean down){if(k.id<2&&!k.stickClicked)return;if(down)v.keyPulse();if(v.inputListener!=null)v.inputListener.button(k.id,down);else if(down)v.padAction(k.code);}
+    private void updateAnalogDirection(Key k,int next){if(k.dir==next)return;k.dir=next;k.repeat=SystemClock.uptimeMillis()+350;if(next!=0){v.keyPulse();if(v.inputListener==null)v.padAction(next);}}
     private void beginTouch(Key key,int pointer,float x,float y,float cx,float cy,float radius){
         key.pointer=pointer;key.touchStart=SystemClock.uptimeMillis();key.touchGeneration++;
         key.touchX=x;key.touchY=y;key.maxTravel=0;key.stickClicked=false;
@@ -181,7 +181,7 @@ final class Pad {
         key.pulse=SystemClock.uptimeMillis()+100;v.invalidate();
         if(key.centerCandidate&&v.inputListener!=null){
             long generation=key.touchGeneration;
-            v.postDelayed(()->{if(key.pointer==pointer&&key.touchGeneration==generation&&key.centerCandidate&&!key.stickClicked){key.stickClicked=true;v.inputListener.button(key.id,true);v.invalidate();}},350);
+            v.postDelayed(()->{if(key.pointer==pointer&&key.touchGeneration==generation&&key.centerCandidate&&!key.stickClicked){key.stickClicked=true;v.keyPulse();v.inputListener.button(key.id,true);v.invalidate();}},350);
         }
     }
     private void trackStick(Key key,float x,float y){
@@ -240,7 +240,7 @@ final class Pad {
 
 
     }
-    private void dispatchDpad(int id,boolean down){if(v.inputListener!=null)v.inputListener.button(id,down);else if(down)v.padAction(keys[id].code);}
+    private void dispatchDpad(int id,boolean down){if(down)v.keyPulse();if(v.inputListener!=null)v.inputListener.button(id,down);else if(down)v.padAction(keys[id].code);}
     private void updateDpadPointer(int pointer,java.util.Set<Integer> desired){java.util.Set<Integer> old=dpadPointers.get(pointer);if(old==null)old=java.util.Collections.emptySet();for(int id:old)if(!desired.contains(id)){int n=--dpadDirectionRefs[id];if(n<=0){dpadDirectionRefs[id]=0;dispatchDpad(id,false);}}for(int id:desired)if(!old.contains(id)){if(dpadDirectionRefs[id]++==0)dispatchDpad(id,true);}dpadPointers.put(pointer,new java.util.HashSet<>(desired));}
     private boolean dpadActive(int pointer){return dpadPointers.containsKey(pointer);}
     private void releaseDpadPointer(int pointer){if(!dpadPointers.containsKey(pointer))return;updateDpadPointer(pointer,java.util.Collections.emptySet());dpadPointers.remove(pointer);}
@@ -264,7 +264,7 @@ final class Pad {
         releaseDpadPointer(pid);
         for(Key key:keys)if(key.pointer==pid){
             if(key.id<2&&!key.stickClicked&&key.centerCandidate&&SystemClock.uptimeMillis()-key.touchStart<450&&v.inputListener!=null){
-                int control=key.id;key.stickClicked=true;key.clickUntil=SystemClock.uptimeMillis()+90;v.inputListener.button(control,true);
+                int control=key.id;key.stickClicked=true;key.clickUntil=SystemClock.uptimeMillis()+90;v.keyPulse();v.inputListener.button(control,true);
                 SwitchView.PadInputListener listener=v.inputListener;
                 v.postDelayed(()->listener.button(control,false),70);
             }else fire(key,false);

@@ -8,11 +8,21 @@ import androidx.appcompat.widget.AppCompatButton;
 
 /** Resolution-independent browser controls, including on firmware fonts without symbol glyphs. */
 final class BrowserToolbarButton extends AppCompatButton {
-  enum Icon { BACK, FORWARD, RELOAD, HOME, BOOKMARKS, FULLSCREEN }
+  enum Icon { BACK, FORWARD, RELOAD, HOME, BOOKMARKS, FULLSCREEN, ADD, CLOSE, MENU }
 
   private final Icon icon;
   private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
   private final Path path = new Path();
+  private boolean loading;
+
+  void setLoading(boolean value) {
+    if (loading == value) return;
+    loading = value;
+    String description = loading ? "停止加载" : "刷新";
+    setContentDescription(description);
+    setTooltipText(description);
+    invalidate();
+  }
 
   BrowserToolbarButton(Context context, Icon icon) {
     super(context);
@@ -27,10 +37,24 @@ final class BrowserToolbarButton extends AppCompatButton {
   protected void onDraw(Canvas canvas) {
     super.onDraw(canvas);
     int save = canvas.save();
-    canvas.translate((getWidth() - 20f) / 2f, (getHeight() - 20f) / 2f);
+    float scale = Math.min(getWidth(), getHeight()) / 31f;
+    canvas.translate(getWidth() / 2f, getHeight() / 2f);
+    canvas.scale(scale, scale);
+    canvas.translate(-10, -10);
     paint.setColor(getCurrentTextColor());
     path.reset();
-    switch (icon) {
+    switch (loading ? Icon.CLOSE : icon) {
+      case MENU:
+        for (int i = 4; i <= 16; i += 6) canvas.drawCircle(i, 10, .8f, paint);
+        break;
+      case ADD:
+        canvas.drawLine(10, 3, 10, 17, paint);
+        canvas.drawLine(3, 10, 17, 10, paint);
+        break;
+      case CLOSE:
+        canvas.drawLine(5, 5, 15, 15, paint);
+        canvas.drawLine(5, 15, 15, 5, paint);
+        break;
       case BACK:
       case FORWARD:
         if (icon == Icon.FORWARD) {

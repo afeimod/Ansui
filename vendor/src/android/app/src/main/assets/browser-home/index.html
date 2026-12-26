@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>浏览器主页</title>
+<style>
+* { box-sizing:border-box; -webkit-tap-highlight-color:transparent }
+:root {
+  color-scheme:dark;
+  --base:#101415; --surface:#1b2122; --ink:#f4faf8; --sub:#a7b6b6; --line:#343f40;
+  --accent:#55f3c5; --action:#55f3c5; --hover:#233633; --focus:#55f3c52e;
+  --gap:16px; --pad:32px; --row:84px; --field:70px; --badge:48px;
+}
+:root.light {
+  color-scheme:light;
+  --base:#f1f5f4; --surface:#fff; --ink:#122525; --sub:#506565; --line:#d2dfdc;
+  --accent:#007458; --action:#38eab5; --hover:#def5ec; --focus:#09785224;
+}
+body { margin:0; color:var(--ink); background:var(--base); font:18px system-ui,sans-serif;
+  transition:background .23s,color .23s; -webkit-text-size-adjust:100%; }
+main { max-width:1280px; margin:auto; padding:var(--pad) 5% }
+header,.brand,form,a,button,.status,h2 { display:flex; align-items:center }
+header { position:relative; isolation:isolate; justify-content:space-between; margin-bottom:var(--gap) }
+canvas { position:absolute; inset:0; width:100%; height:100%; z-index:-1; pointer-events:none }
+.brand { gap:12px; font-size:30px; font-weight:740; line-height:1.1 }
+.brand img { width:56px; height:56px }
+.brand span { font-weight:430; color:var(--accent) }
+.status { gap:18px; font-weight:550; font-variant-numeric:tabular-nums; font-size:22px }
+.icon { display:block; width:24px; height:24px; flex:none; background:currentColor;
+  -webkit-mask:var(--icon) center/contain no-repeat; mask:var(--icon) center/contain no-repeat }
+button,a { color:inherit; cursor:pointer; font:inherit; border-radius:8px; background:var(--surface);
+  border:1px solid var(--line); transition:transform .16s,background .16s,border-color .16s;
+  touch-action:manipulation; user-select:none; text-decoration:none; min-width:0 }
+button { width:44px; height:44px; justify-content:center; padding:0; flex:none }
+#theme .icon { --icon:url(browser-home/sun.svg) }
+.light #theme .icon { --icon:url(browser-home/moon.svg) }
+form { height:var(--field); background:var(--surface); padding:7px 7px 7px 20px; border:1px solid var(--line);
+  border-radius:12px; gap:12px; box-shadow:0 6px 20px #0001; transition:box-shadow .2s,border-color .2s }
+form:focus-within,form.pad-focus { border-color:var(--accent); box-shadow:0 0 0 4px var(--focus) }
+form>.icon { color:var(--accent) }
+input { border:none; font:inherit; font-size:21px; background:none; color:inherit; flex:1; min-width:0;
+  appearance:none; -webkit-appearance:none; padding:0; margin:0; line-height:1.35;
+  height:100%; align-self:center; outline:none; caret-color:var(--accent) }
+input::placeholder { color:var(--sub) }
+input::-webkit-search-cancel-button { display:none }
+#clear { border:none; color:var(--sub); background:transparent }
+input:placeholder-shown + #clear { display:none }
+#go { width:76px; height:100%; background:var(--action); color:#072a24; border:none }
+#go .icon { transition:transform .2s }
+form:focus-within #go .icon { transform:translateX(4px) }
+h2 { gap:10px; font-size:19px; margin:calc(var(--gap) * 1.6) 0 calc(var(--gap) * .8); line-height:1.3 }
+h2::before { content:''; width:4px; height:16px; background:var(--accent); transform:skew(-12deg) }
+nav { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:var(--gap) }
+a { padding:0 16px; gap:14px; height:var(--row); font-weight:600 }
+.badge { width:var(--badge); height:var(--badge); border-radius:30%; flex:none; display:grid;
+  place-items:center; background:var(--tint); color:white; transition:transform .2s }
+.badge .icon { width:60%; height:60% }
+small { display:block; font-size:13px; font-weight:400; color:var(--sub); margin-top:3px }
+.sites a:after { content:''; margin-left:auto; width:18px; height:18px; background:var(--sub);
+  -webkit-mask:url(browser-home/arrow-up-right.svg) center/contain no-repeat;
+  mask:url(browser-home/arrow-up-right.svg) center/contain no-repeat; opacity:.55; transition:transform .2s }
+.tools a { height:calc(var(--row) * .8); justify-content:center; font-size:17px }
+.tools .icon { color:var(--accent) }
+.tools a:first-child { background:var(--action); color:#072a24; border-color:transparent }
+.tools a:first-child .icon { color:inherit }
+@media (hover:hover) {
+  a:hover,button:hover { transform:translateY(-2px); background:var(--hover); border-color:var(--accent) }
+  a:hover .badge { transform:rotate(-6deg) scale(1.08) }
+  .sites a:hover:after { transform:translate(2px,-2px); opacity:1; background:var(--accent) }
+}
+:is(a,button):focus-visible,.pad-focus { outline:3px solid var(--accent); outline-offset:2px }
+a.pad-focus { transform:translateY(-2px); box-shadow:0 0 0 6px var(--focus) }
+form.pad-focus { outline:2px solid var(--accent); outline-offset:0 }
+:is(a,button):active { transform:scale(.95); border-color:var(--accent); filter:brightness(1.18) }
+.tap { animation:tap .32s ease-out }
+@keyframes tap { from { box-shadow:0 0 0 4px var(--focus); transform:scale(.96) } }
+@keyframes enter { from { opacity:0; transform:translateY(10px) } }
+nav { animation:enter .3s backwards }
+.tools { animation-delay:70ms }
+@media(max-width:1000px),(max-height:550px) {
+  :root { --pad:18px; --gap:10px; --row:65px; --field:56px; --badge:38px }
+  main { padding-inline:4% } .brand { font-size:24px } .brand img { width:42px; height:42px }
+  a { padding:0 10px; gap:10px; font-size:16px } small { font-size:12px }
+  h2,.tools a,input { font-size:16px } .status { font-size:18px }
+  button { width:40px; height:40px } #go { width:54px }
+}
+@media(max-width:840px) { .sites a:after { display:none } }
+@media(min-width:621px) and (max-width:730px) {
+  .sites a { padding:0 6px; gap:6px; font-size:14px }
+  .sites .badge { width:32px; height:32px }
+  .sites small { font-size:11px }
+}
+@media(max-height:430px) and (min-width:621px) {
+  :root { --gap:8px; --pad:10px; --row:54px; --field:48px; --badge:34px }
+  .brand img,button { width:34px; height:34px } .brand { font-size:20px }
+  h2 { font-size:14px; margin:10px 0 6px } .tools a { font-size:14px }
+  form { padding-block:4px } small { display:none }
+}
+@media(max-height:340px) and (min-width:621px) {
+  :root { --pad:6px; --row:48px; --gap:6px }
+}
+@media(max-width:620px) {
+  :root { --row:64px; --badge:34px; --gap:10px }
+  nav { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .brand { font-size:19px; gap:6px } .brand img { width:36px; height:36px }
+  .status { font-size:16px; gap:10px } form { gap:4px; padding-left:10px }
+  input { font-size:16px } a { font-size:15px; gap:8px } .tools a { font-size:15px }
+}
+@media(max-width:374px) {
+  time,small,form>.icon { display:none } a { padding:0 6px; font-size:14px }
+  .tools a { font-size:13px } #go { width:40px } .icon { width:20px; height:20px }
+}
+@media(max-width:295px) { nav { grid-template-columns:1fr } .brand img { display:none } }
+@media(prefers-reduced-motion:reduce) { *,*::after { transition:none!important; animation:none!important } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <canvas aria-hidden="true"></canvas>
+    <div class="brand"><img alt="" src="browser-home/linbrowser.png"><div>LinBox <span>Browser</span></div></div>
+    <div class="status"><time></time><button id="theme" aria-label="切换主题"><i class="icon"></i></button></div>
+  </header>
+  <form role="search" tabindex="-1" action="nokia-browser://search" method="get">
+    <i class="icon" style="--icon:url(browser-home/search.svg)"></i>
+    <input type="search" name="q" enterkeyhint="go" autocomplete="off" spellcheck="false" aria-label="搜索或输入网址" placeholder="搜索或输入网址">
+    <button id="clear" type="button" title="清空" aria-label="清空"><i class="icon" style="--icon:url(browser-home/x.svg)"></i></button>
+    <button id="go" title="前往" aria-label="前往"><i class="icon" style="--icon:url(browser-home/arrow-right.svg)"></i></button>
+  </form>
+  <h2>常用网站</h2>
+  <nav class="sites" aria-label="常用网站"></nav>
+  <h2>浏览器工具</h2>
+  <nav class="tools" aria-label="浏览器工具">
+    <a href="nokia-browser://local-flash"><i class="icon" style="--icon:url(browser-home/gamepad-2.svg)"></i>本地 SWF</a>
+    <a href="nokia-browser://local-files"><i class="icon" style="--icon:url(browser-home/folder-open.svg)"></i>本地文件</a>
+    <a href="nokia-browser://bookmarks"><i class="icon" style="--icon:url(browser-home/bookmark.svg)"></i>书签</a>
+    <a href="nokia-browser://history"><i class="icon" style="--icon:url(browser-home/history.svg)"></i>历史记录</a>
+  </nav>
+</main>
+<script>
+const sites = [
+  ['必应','www.bing.com','globe','#008482'], ['百度','www.baidu.com','baidu','#354fea'],
+  ['哔哩哔哩','www.bilibili.com','bilibili','#e55387'], ['GitHub','github.com','github','#34343f'],
+  ['知乎','www.zhihu.com','zhihu','#1479f2'], ['微博','weibo.com','sinaweibo','#e34b32'],
+  ['YouTube','www.youtube.com','youtube','#ed2137'], ['Wikipedia','www.wikipedia.org','wikipedia','#576671']
+];
+const $ = selector => document.querySelector(selector);
+for (const [name,host,icon,tint] of sites) {
+  const link = document.createElement('a');
+  link.href = 'https://' + host;
+  link.innerHTML = `<span class="badge" style="--tint:${tint}"><i class="icon" style="--icon:url(browser-home/${icon}.svg)"></i></span><span>${name}<small>${host.replace(/^www\./,'')}</small></span>`;
+  $('.sites').append(link);
+}
+const input = $('input');
+// The chassis and an attached keyboard share the same responsive focus grid.
+let column = 0;
+const search = $('form');
+let cursor = null;
+function clearPadFocus() {
+  if (cursor) cursor.classList.remove('pad-focus');
+  cursor = null;
+}
+document.addEventListener('pointerdown',clearPadFocus);
+document.addEventListener('focusin',event=>{
+  if (event.target!==cursor) clearPadFocus();
+});
+window.linboxNavigate = key => {
+  // Highlight a non-editable target until confirmation, so the IME cannot eat Down.
+  const rows = [[$('#theme')], [search,$('#clear'),$('#go')].filter(el=>el.offsetWidth)];
+  for (const nav of document.querySelectorAll('nav')) {
+    let top;
+    for (const card of nav.children) {
+      if (card.offsetTop!==top) { rows.push([]); top=card.offsetTop; }
+      rows[rows.length-1].push(card);
+    }
+  }
+  const current = key==='FIRST' ? null : cursor || (document.activeElement===input ? search : document.activeElement);
+  let row = rows.findIndex(items=>items.includes(current));
+  let col = row<0 ? 0 : rows[row].indexOf(current);
+  if (row<0) { row=2; column=0; }
+  else if (key==='A') {
+    if (current===search) {
+      clearPadFocus();
+      input.focus();
+      return 'edit';
+    }
+    current.click();
+    return document.activeElement===input ? 'edit' : 'action';
+  } else if (key==='UP' || key==='DOWN') {
+    if (row>=2) column=col;
+    row=Math.max(0,Math.min(rows.length-1,row+(key==='DOWN'?1:-1)));
+    col=row<2 ? 0 : Math.min(column,rows[row].length-1);
+  } else col=Math.max(0,Math.min(rows[row].length-1,col+(key==='RIGHT'?1:-1)));
+  const next=rows[row][col];
+  clearPadFocus();
+  if (document.activeElement===input) input.blur();
+  cursor=next;
+  next.classList.add('pad-focus');
+  next.focus({preventScroll:true});
+  next.scrollIntoView({block:'nearest',inline:'nearest'});
+  return 'focus';
+};
+document.addEventListener('keydown',event=>{
+  if (event.key==='Tab') clearPadFocus();
+  if (event.key==='Enter' && cursor && !event.isComposing) {
+    event.preventDefault();
+    if (!event.repeat) window.linboxNavigate('A');
+    return;
+  }
+  if (event.isComposing || !event.key.startsWith('Arrow')) return;
+  if (event.target===input && ['ArrowLeft','ArrowRight'].includes(event.key)) return;
+  event.preventDefault();
+  window.linboxNavigate(event.key.slice(5).toUpperCase());
+});
+$('#clear').onclick = () => { input.value = ''; input.focus(); };
+$('form').onsubmit = event => {
+  event.preventDefault();
+  const query = input.value.trim();
+  if (!query) { input.focus(); return; }
+  input.blur();
+  location.href = 'nokia-browser://search?q=' + encodeURIComponent(query);
+};
+document.addEventListener('click', event => {
+  const item = event.target.closest('button,a');
+  if (item) item.classList.add('tap');
+});
+document.addEventListener('animationend', event => event.target.classList.remove('tap'));
+function clock() {
+  $('time').textContent = new Date().toTimeString().slice(0,5);
+  setTimeout(clock,60000 - Date.now()%60000);
+}
+clock();
+
+// Render the signal trace only on resize or interaction, never on an idle tab.
+const canvas = $('canvas'), ctx = canvas.getContext('2d');
+function trace(phase = 0) {
+  const width = canvas.clientWidth, height = canvas.clientHeight;
+  const start = $('.brand').offsetWidth + 20, end = width - $('.status').offsetWidth - 20;
+  const ratio = Math.min(devicePixelRatio, 2);
+  if (canvas.width !== width * ratio || canvas.height !== height * ratio) {
+    canvas.width = width * ratio; canvas.height = height * ratio;
+  }
+  ctx.setTransform(ratio,0,0,ratio,0,0);
+  ctx.clearRect(0,0,width,height);
+  if (end - start < 85) return;
+  ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
+  for (let line=0; line<12; line++) {
+    ctx.beginPath(); ctx.globalAlpha = .17 + line*.045;
+    for (let x=start; x<=end; x+=2) {
+      const t = (x-start)/(end-start), envelope = Math.sin(t*Math.PI);
+      const y = Math.sin(t*13 + line*.22 + phase) * envelope * .36 + (line-6)*.018;
+      ctx.lineTo(x,height*(.5+y));
+    }
+    ctx.stroke();
+  }
+}
+let frame;
+function pulse() {
+  cancelAnimationFrame(frame);
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return trace();
+  const start = performance.now();
+  function tick(now) {
+    const t = Math.min(1, (now-start)/480);
+    trace(2*Math.PI*t*(2-t));
+    if (t<1) frame = requestAnimationFrame(tick);
+  }
+  frame = requestAnimationFrame(tick);
+}
+function theme(light) {
+  document.documentElement.classList.toggle('light',light);
+  const label = light ? '切换深色首页' : '切换浅色首页';
+  $('#theme').title = label; $('#theme').setAttribute('aria-label',label);
+  pulse();
+}
+$('#theme').onclick = () => {
+  const light = !document.documentElement.classList.contains('light');
+  theme(light);
+  try { localStorage.setItem('linbox.home.light',String(light)); } catch (_) {}
+};
+let light = false;
+try { light = localStorage.getItem('linbox.home.light') === 'true'; } catch (_) {}
+theme(light);
+input.addEventListener('focus',pulse);
+window.addEventListener('resize',() => trace());
+</script>
+</body>
+</html>

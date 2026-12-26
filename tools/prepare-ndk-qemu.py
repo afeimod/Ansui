@@ -23,6 +23,10 @@ def link_except(src, dest, nested):
 link_except(source, target, {'toolchains': {'llvm': {'prebuilt': {'linux-x86_64': {'bin': {}}}}}})
 bin_source = source / 'toolchains/llvm/prebuilt/linux-x86_64/bin'
 bin_target = target / 'toolchains/llvm/prebuilt/linux-x86_64/bin'
+native_root = os.environ.get('ANSUI_NATIVE_LLVM_ROOT')
+native_bin = Path(native_root).resolve() / 'bin' if native_root else None
+if native_bin and not all((native_bin / tool).is_file() for tool in ('clang', 'clang++', 'clang-scan-deps', 'ld.lld')):
+    raise SystemExit('ANSUI_NATIVE_LLVM_ROOT must contain Clang, clang-scan-deps, and LLD')
 # Keep Clang's real executable in the overlay. Clang derives its internal
 # cc1as executable path from /proc/self/exe; if it sees the SDK source path,
 # its child process bypasses QEMU and fails with ENOENT on ARM64.
@@ -44,22 +48,32 @@ for item in bin_source.iterdir():
     assert dst.parent == bin_target and str(dst.absolute()).startswith(str(target) + '/')
     if dst.is_symlink():
         dst.unlink()
-    # Clang re-enters this wrapper for -cc1/-cc1as. Those internal tools
-    # do not understand driver-only flags; preserve their argument list.
-    extra = ''
     preamble = '#!/bin/sh\n'
     is_clang = item.name in ('clang', 'clang++', 'clang-21') or item.name.endswith('-clang') or item.name.endswith('-clang++')
-    if is_clang:
-        compiler = shlex.quote(str(clang_real))
-        command = '/usr/bin/qemu-x86_64 -L /usr/x86_64-linux-gnu -0 "$0" ' + compiler
-        preamble += 'case "${1-}" in\n  -cc1|-cc1as) exec ' + command + ' "$@" ;;\nesac\n'
+    if native_bin and is_clang:
+        compiler = native_bin / ('clang++' if item.name.endswith('++') else 'clang')
+        resource = target / 'toolchains/llvm/prebuilt/linux-x86_64/lib/clang/21'
+        preamble += 'exec ' + shlex.quote(str(compiler)) + ' -resource-dir=' + shlex.quote(str(resource)) + ' --rtlib=compiler-rt --unwindlib=libunwind --ld-path=' + shlex.quote(str(native_bin / 'ld.lld')) + ' "$@"\n'
+    elif native_bin and item.name == 'clang-scan-deps':
+        preamble += 'exec ' + shlex.quote(str(native_bin / item.name)) + ' -resource-dir-recipe=invoke-compiler "$@"\n'
+    elif native_bin and item.name in ('ld.lld', 'lld'):
+        preamble += 'exec ' + shlex.quote(str(native_bin / item.name)) + ' "$@"\n'
+    elif is_clang:
+        real = bin_target / 'clang-21.real'
+        if not real.is_file() or real.stat().st_size != clang_source.stat().st_size:
+            import shutil
+            shutil.copy2(clang_source, real)
+            real.chmod(0o755)
         preamble += 'for arg do\n  case "$arg" in */core/arm/nce/arm_nce.s) exec python3 ' + shlex.quote(str(PROJECT_ROOT / 'tools/compile-arm-nce.py')) + ' "$@" ;; esac\ndone\n'
-        extra = ' --ld-path=' + shlex.quote(str(bin_target / 'ld.lld')) + ' -fintegrated-cc1'
+        preamble += 'case "${1-}" in -cc1|-cc1as) exec /usr/bin/qemu-x86_64 -L /usr/x86_64-linux-gnu -0 "$0" ' + shlex.quote(str(real)) + ' "$@" ;; esac\n'
+        preamble += 'ASM=no\nLINK=yes\nfor arg do case \"$arg\" in -c|-E|-S) LINK=no ;; *.s|*.S|*.asm) ASM=yes ;; esac; done\n'
+        preamble += 'if [ \"$ASM\" = yes ]; then exec /usr/bin/qemu-x86_64 -L /usr/x86_64-linux-gnu -0 \"$0\" ' + shlex.quote(str(real)) + ' \"$@\"; fi\n'
+        preamble += 'EXTRA=; if [ \"$LINK\" = yes ]; then EXTRA=\'--ld-path=' + str(bin_target / 'ld.lld') + '\'; fi\n'
+        preamble += 'exec /usr/bin/qemu-x86_64 -L /usr/x86_64-linux-gnu -0 \"$0\" ' + shlex.quote(str(real)) + ' \"$@\" -fintegrated-cc1 $EXTRA\n'
     else:
         command = '/usr/bin/qemu-x86_64 -L /usr/x86_64-linux-gnu -0 "$0" ' + shlex.quote(str(item.resolve()))
-        # LLD's default multithreaded linking can crash under QEMU on ARM64.
-        if item.name == 'ld.lld':
-            extra = ' --threads=1'
-    dst.write_text(preamble + 'exec ' + command + ' "$@"' + extra + '\n')
+        extra = ' --threads=1' if item.name == 'ld.lld' else ''
+        preamble += 'exec ' + command + ' "$@"' + extra + '\n'
+    dst.write_text(preamble)
     dst.chmod(0o755)
 print(target)

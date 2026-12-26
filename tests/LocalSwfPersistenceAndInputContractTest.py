@@ -28,9 +28,13 @@ class LocalSwfPersistenceAndInputContractTest(unittest.TestCase):
         self.assertIn('putString("treeUri", uri.toString()).remove("localFolderPath")', self.panel)
 
     def test_browser_home_and_local_swf_tools_remain_available(self):
-        home = self.panel[self.panel.index('public void openFlashHome'):self.panel.index('public void openLocalFlash')]
+        home = (ROOT / 'app/src/main/assets/browser-home/index.html').read_text()
+        self.assertIn('webView.loadUrl(HOME_URL)', self.panel)
+        self.assertIn('"browser-home/index.html"', self.panel)
         route = self.panel[self.panel.index('private boolean routeTopLevelUrl'):self.panel.index('private WebResourceResponse interceptLocalResource')]
-        self.assertIn('LinBox Browser', home)
+        self.assertIn('LinBox <span>Browser</span>', home)
+        self.assertIn('nokia-browser://search?q=', home)
+        self.assertIn('open(query)', route)
         self.assertIn('nokia-browser://local-flash', home)
         self.assertIn('nokia-browser://local-files', home)
         self.assertIn('"local-flash".equals(uri.getHost())', route)

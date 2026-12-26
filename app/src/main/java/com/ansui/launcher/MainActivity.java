@@ -138,8 +138,34 @@ public void axis(int stick,float x,float y){
             console.invalidate();
         }
     }
-    private void closeBrowser(){if(browserHost==null)return;browserHost.releaseInputForOverlay();com.linbox.core.input.gamepad.GamepadController.INSTANCE.detachWebView(null);if(console!=null){console.pad.reset();console.inputListener=null;console.browserInputOverlay=false;console.invalidate();}browserFolderPickerActive=false;browserPadInputListener=null;java.util.Arrays.fill(browserAxisControl,-1);View old=browserHost;browserHost=null;if(old.getParent() instanceof ViewGroup)((ViewGroup)old.getParent()).removeView(old);setBrowserImeEnabled(true);getWindow().getDecorView().setSystemUiVisibility(5894);}
+    private void closeBrowser(){if(browserHost==null)return;resetBrowserAxes();browserHost.releaseInputForOverlay();com.linbox.core.input.gamepad.GamepadController.INSTANCE.detachWebView(null);if(console!=null){console.pad.reset();console.inputListener=null;console.browserInputOverlay=false;console.invalidate();}browserFolderPickerActive=false;browserPadInputListener=null;java.util.Arrays.fill(browserAxisControl,-1);View old=browserHost;browserHost=null;if(old.getParent() instanceof ViewGroup)((ViewGroup)old.getParent()).removeView(old);setBrowserImeEnabled(true);getWindow().getDecorView().setSystemUiVisibility(5894);}
     private boolean browserVisible(){return browserHost!=null&&!browserFolderPickerActive;}
+    private String browserHat;
+    private void resetBrowserAxes(){
+        if(browserHost!=null && browserHat!=null)browserHost.dispatchControl(browserHat,false);
+        browserHat=null;
+        if(browserPadInputListener!=null){
+            browserPadInputListener.axis(0,0,0);
+            browserPadInputListener.axis(1,0,0);
+        }
+    }
+    @Override public boolean dispatchGenericMotionEvent(MotionEvent event){
+        if(!browserVisible() || !event.isFromSource(InputDevice.SOURCE_JOYSTICK))
+            return super.dispatchGenericMotionEvent(event);
+        if(event.getActionMasked()==MotionEvent.ACTION_CANCEL){resetBrowserAxes();return true;}
+        float x=event.getAxisValue(MotionEvent.AXIS_HAT_X), y=event.getAxisValue(MotionEvent.AXIS_HAT_Y);
+        String next=x<-.5f?"LEFT":x>.5f?"RIGHT":y<-.5f?"UP":y>.5f?"DOWN":null;
+        if(!Objects.equals(next,browserHat)){
+            if(browserHat!=null)browserHost.dispatchControl(browserHat,false);
+            browserHat=next;
+            if(next!=null){console.keyPulse();browserHost.dispatchControl(next,true);}
+        }
+        if(browserPadInputListener!=null){
+            browserPadInputListener.axis(0,event.getAxisValue(MotionEvent.AXIS_X),event.getAxisValue(MotionEvent.AXIS_Y));
+            browserPadInputListener.axis(1,event.getAxisValue(MotionEvent.AXIS_Z),event.getAxisValue(MotionEvent.AXIS_RZ));
+        }
+        return true;
+    }
     private boolean axisHeldByOther(int stick,int control){for(int i=0;i<browserAxisControl.length;i++)if(i!=stick&&browserAxisControl[i]==control)return true;return false;}
     private String browserControlName(int control){switch(control){case 2:return "LEFT";case 3:return "UP";case 4:return "RIGHT";case 5:return "DOWN";case 6:return "A";case 7:return "B";case 8:return "X";case 9:return "Y";case 10:return "L";case 12:return "MINUS";case 13:return "PLUS";case 14:return "R";case 16:return "L2";case 17:return "R2";case 18:return "STICK_UP";case 19:return "STICK_DOWN";case 20:return "STICK_LEFT";case 21:return "STICK_RIGHT";default:return null;}}
     private static void persistReadGrant(Context context,Uri uri){try{context.getContentResolver().takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(Exception ignored){}}
@@ -164,7 +190,7 @@ public void axis(int stick,float x,float y){
         if (console != null) { console.setVisibility(View.VISIBLE); console.invalidate(); }
     }
     @Override protected void onResume(){super.onResume();getWindow().getDecorView().setSystemUiVisibility(5894);if(browserVisible()){setBrowserImeEnabled(false);browserHost.onResume();}if(console!=null){if(console.wallpaper!=null)console.wallpaper.resume();console.refresh();}if(consoleSession!=null&&console!=null&&console.page.equals("small-console-game")&&!prefs.getBoolean("consoleMenuOpen",false))consoleSession.resume();}
-    @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(!focus&&browserVisible())browserHost.releaseInputForWindowFocusLoss();if(focus)getWindow().getDecorView().setSystemUiVisibility(5894);}
+    @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(!focus&&browserVisible()){resetBrowserAxes();browserHost.releaseInputForWindowFocusLoss();}if(focus)getWindow().getDecorView().setSystemUiVisibility(5894);}
     @Override protected void onPause(){if(browserVisible()){browserHost.onPause();com.linbox.core.input.gamepad.GamepadController.INSTANCE.releaseAll();}if(consoleSession!=null)consoleSession.pause();if(console!=null){console.pad.reset();if(console.wallpaper!=null)console.wallpaper.pause();}super.onPause();}
     @Override protected void onDestroy(){closeBrowser();BrowserPickerBridge.clear();exitSmallConsoleGame();if(console!=null){if(console.wallpaper!=null)console.wallpaper.release();if(console.mediaBrowser!=null)console.mediaBrowser.release();if(console.lockScreen!=null)console.lockScreen.release();if(console.sounds!=null)console.sounds.release();}super.onDestroy();}
     @Override public boolean dispatchKeyEvent(KeyEvent event){if(browserVisible()){int key=event.getKeyCode();if(key==KeyEvent.KEYCODE_BUTTON_MODE||key==KeyEvent.KEYCODE_HOME){if(event.getAction()==KeyEvent.ACTION_DOWN&&event.getRepeatCount()==0)browserHost.showBrowserMenu();return true;}if(browserHost.dispatchKey(event))return true;}return super.dispatchKeyEvent(event);}

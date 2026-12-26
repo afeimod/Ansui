@@ -19,6 +19,11 @@ class BrowserHostView(
         val activity = context as? android.app.Activity
             ?: throw IllegalArgumentException("BrowserHostView requires Activity context")
         panel = BrowserPanel(activity, object : BrowserPanel.Host {
+            override fun onUserOperation() { (activity as? MainActivity)?.console?.keyPulse() }
+            override fun showMessage(title: String, message: String) {
+                android.widget.Toast.makeText(activity, "$title：$message", android.widget.Toast.LENGTH_SHORT).show()
+            }
+
             override fun onFullscreenChanged(fullscreen: Boolean) {
                 activity.window.decorView.systemUiVisibility = if (fullscreen) 5894 else 0
             }

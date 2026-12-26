@@ -37,6 +37,9 @@ ARGS=()
 if [[ -n "${EDEN_CPM_SOURCE_CACHE:-}" ]]; then
   ARGS+=("-PedenCpmSourceCache=${EDEN_CPM_SOURCE_CACHE}")
 fi
+if [[ -n "${YUZU_ANDROID_ARGS:-}" ]]; then
+  ARGS+=("-PYUZU_ANDROID_ARGS=${YUZU_ANDROID_ARGS}")
+fi
 if [[ "${EDEN_DISABLE_NCE:-false}" == "true" ]]; then
   ARGS+=("-PedenDisableNce=true")
 fi

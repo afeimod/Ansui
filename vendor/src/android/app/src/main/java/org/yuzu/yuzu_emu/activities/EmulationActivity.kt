@@ -467,6 +467,10 @@ open class EmulationActivity : com.ansui.launcher.MainActivity(), SensorEventLis
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (this is com.ansui.launcher.AnsuiEdenActivity) {
+            console?.hardwarePulse(event)
+            if (!ansuiEmulationActive) return super.dispatchKeyEvent(event)
+        }
         if (ansuiEmulationActive && event.keyCode == KeyEvent.KEYCODE_SYSRQ && event.action == KeyEvent.ACTION_DOWN) {
             val host = supportFragmentManager.findFragmentById(R.id.fragment_container) as? NavHostFragment
             val fragment = host?.childFragmentManager?.fragments?.firstOrNull() as? EmulationFragment
@@ -503,6 +507,9 @@ open class EmulationActivity : com.ansui.launcher.MainActivity(), SensorEventLis
     }
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        if (this is com.ansui.launcher.AnsuiEdenActivity && !ansuiEmulationActive) {
+            return super.dispatchGenericMotionEvent(event)
+        }
         val isControllerInput = InputHandler.isPhysicalGameController(event.device)
 
         if (!isControllerInput &&
