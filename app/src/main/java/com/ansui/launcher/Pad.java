@@ -62,7 +62,7 @@ final class Pad {
         canvas.save();canvas.scale(v.getWidth()/1858f,v.getHeight()/838f);
         long now=SystemClock.uptimeMillis();boolean active=false;
         for(int i=0;i<COUNT;i++){
-            Key k=keys[i];boolean down=k.pointer>=0||k.held||now<k.pulse;
+            Key k=keys[i];boolean down=k.pointer>=0||k.held||now<k.pulse||(k.id>=2&&k.id<=5&&dpadDirectionRefs[k.id]>0);
             active|=advanceAnimation(k,down);
             float r=bodyEditMode?editableBodyRadius(i):bodyRadiusScaled(i);
             if(r<=0)continue;
@@ -155,7 +155,7 @@ final class Pad {
         if(clicked){p.setColor(0x33000000);canvas.drawCircle(0,0,radius*.92f,p);}
         canvas.restore();
     }
-    void drawOverlay(Canvas canvas){if(!overlayVisible())return;long now=SystemClock.uptimeMillis();float sx=v.getWidth()/1280f,sy=v.getHeight()/720f,unit=Math.min(sx,sy),alpha=alpha();boolean anim=false;for(Key k:keys){float r=radius(k.id)*unit;boolean down=k.pointer>=0||k.held||now<k.pulse;anim|=advanceAnimation(k,down);float x=k.x*sx,y=k.y*sy;if(!v.emulationOverlay&&k.pointer>=0&&k.dir!=0)anim=true;drawControl(canvas,k,x,y,r,alpha*controlOpacity(k.id),down);if(k.pointer>=0&&k.dir!=0&&now>=k.repeat){int code=k.dir;k.repeat=now+140;if(v.inputListener==null)v.post(()->v.padAction(code));}}if(editMode){p.setStyle(Paint.Style.FILL);p.setColor(0xb0222733);canvas.drawRoundRect(18,18,585,58,20,20,p);p.setColor(Color.WHITE);p.setTextSize(17);p.setTextAlign(Paint.Align.LEFT);canvas.drawText("编辑布局：按住虚拟按键拖动",34,44,p);}if(anim)v.postInvalidateOnAnimation();}
+    void drawOverlay(Canvas canvas){if(!overlayVisible())return;long now=SystemClock.uptimeMillis();float sx=v.getWidth()/1280f,sy=v.getHeight()/720f,unit=Math.min(sx,sy),alpha=alpha();boolean anim=false;for(Key k:keys){float r=radius(k.id)*unit;boolean down=k.pointer>=0||k.held||now<k.pulse||(k.id>=2&&k.id<=5&&dpadDirectionRefs[k.id]>0);anim|=advanceAnimation(k,down);float x=k.x*sx,y=k.y*sy;if(!v.emulationOverlay&&k.pointer>=0&&k.dir!=0)anim=true;drawControl(canvas,k,x,y,r,alpha*controlOpacity(k.id),down);if(k.pointer>=0&&k.dir!=0&&now>=k.repeat){int code=k.dir;k.repeat=now+140;if(v.inputListener==null)v.post(()->v.padAction(code));}}if(editMode){p.setStyle(Paint.Style.FILL);p.setColor(0xb0222733);canvas.drawRoundRect(18,18,585,58,20,20,p);p.setColor(Color.WHITE);p.setTextSize(17);p.setTextAlign(Paint.Align.LEFT);canvas.drawText("编辑布局：按住虚拟按键拖动",34,44,p);}if(anim)v.postInvalidateOnAnimation();}
     private void drawControl(Canvas c,Key k,float x,float y,float r,float opacity,boolean down){
         float press=1-k.pressure*.055f;r*=press;int id=k.id;int alpha=Math.round(255*Math.max(.25f,Math.min(.92f,opacity)));
         p.setStyle(Paint.Style.FILL);p.setShadowLayer(7,0,3,0x55000000);p.setColor(Color.argb(alpha,28,33,44));c.drawCircle(x,y,r,p);p.clearShadowLayer();
@@ -172,7 +172,17 @@ final class Pad {
     void reloadLayout(){for(Key k:keys)centerDefault(k);v.invalidate();}
     void resetLayout(){android.content.SharedPreferences.Editor e=v.prefs.edit();for(Key k:keys){k.x=DEFAULT[k.id][0];k.y=DEFAULT[k.id][1];e.remove("padX_"+k.id).remove("padY_"+k.id).remove("bodyX_"+k.id).remove("bodyY_"+k.id).remove("bodySize_"+k.id).remove("padSize_"+k.id);}e.putBoolean("bodyLayoutEdit",false).putBoolean("layoutEdit",false).apply();bodyEditMode=false;editMode=false;v.toast("按键布局已恢复默认");v.invalidate();}
     void axis(int index,float x,float y){Key k=keys[index];k.tx=26*x;k.ty=26*y;k.pulse=SystemClock.uptimeMillis()+90;if(v.inputListener!=null)v.inputListener.axis(index,Math.max(-1,Math.min(1,x)),Math.max(-1,Math.min(1,y)));v.invalidate();}
-    private void fire(Key k,boolean down){if(k.id<2&&!k.stickClicked)return;if(down)v.keyPulse();if(v.inputListener!=null)v.inputListener.button(k.id,down);else if(down)v.padAction(k.code);}
+    private void fire(Key k,boolean down){
+        if(k.id<2&&!k.stickClicked)return;
+        if(k.id>=2&&k.id<=5){dispatchDpad(k.id,down);return;}
+        if(down)v.keyPulse();
+        if(!v.emulationOverlay && k.code==KEYCODE_SYSRQ){
+            if(down)v.screenshot();
+            return;
+        }
+        if(v.inputListener!=null && (v.emulationOverlay || !v.page.equals("files")))v.inputListener.button(k.id,down);
+        else if(down)v.padAction(k.code);
+    }
     private void updateAnalogDirection(Key k,int next){if(k.dir==next)return;k.dir=next;k.repeat=SystemClock.uptimeMillis()+350;if(next!=0){v.keyPulse();if(v.inputListener==null)v.padAction(next);}}
     private void beginTouch(Key key,int pointer,float x,float y,float cx,float cy,float radius){
         key.pointer=pointer;key.touchStart=SystemClock.uptimeMillis();key.touchGeneration++;
@@ -189,7 +199,7 @@ final class Pad {
         if(key.maxTravel>10)key.centerCandidate=false;
     }
     void physical(int code,boolean down){for(Key k:keys)if(k.code==code){k.held=down;if(down)k.pulse=SystemClock.uptimeMillis()+95;}v.invalidate();}
-    void reset(){releaseAllDpadPointers();nextBrowserDpadHeartbeat=0;for(Key k:keys){if(k.pointer>=0)fire(k,false);k.pointer=-1;k.dir=0;k.tx=k.ty=0;k.held=k.stickClicked=k.centerCandidate=false;k.touchGeneration++;}if(v.inputListener!=null){v.inputListener.axis(0,0,0);v.inputListener.axis(1,0,0);}analogPointer=activePointer=-1;v.invalidate();}
+    void reset(){v.navigation.stop();releaseAllDpadPointers();nextBrowserDpadHeartbeat=0;for(Key k:keys){if(k.pointer>=0)fire(k,false);k.pointer=-1;k.dir=0;k.tx=k.ty=0;k.held=k.stickClicked=k.centerCandidate=false;k.touchGeneration++;}if(v.inputListener!=null){v.inputListener.axis(0,0,0);v.inputListener.axis(1,0,0);}analogPointer=activePointer=-1;v.invalidate();}
     float logicalX(MotionEvent e,int i){if(noBody()){float sx=v.getWidth()/1280f;return e.getX(i)/sx;}return (e.getX(i)-v.screenBounds().left)*1280/v.screenBounds().width();}
     float logicalY(MotionEvent e,int i){if(noBody()){float sy=v.getHeight()/720f;return e.getY(i)/sy;}return (e.getY(i)-v.screenBounds().top)*720/v.screenBounds().height();}
     boolean event(MotionEvent e){
@@ -209,7 +219,7 @@ final class Pad {
         float x=logicalX(e,idx),y=logicalY(e,idx);java.util.Set<Integer> directions=overlayDirectionAt(x,y);
         if(!directions.isEmpty()){updateDpadPointer(pid,directions);return true;}
         Key best=null;float bd=Float.MAX_VALUE;for(Key k:keys){float d=(float)Math.hypot(x-k.x,y-k.y);if(d<radius(k.id)*1.2f&&d<bd&&k.pointer<0){best=k;bd=d;}}
-        if(best==null)return false;beginTouch(best,pid,x,y,best.x,best.y,radius(best.id));if(best.id<2)axis(best.id,0,0);if(best.id>=2&&best.id<=5){best.dir=best.code;best.repeat=SystemClock.uptimeMillis()+380;}fire(best,true);v.invalidate();return true;
+        if(best==null)return false;beginTouch(best,pid,x,y,best.x,best.y,radius(best.id));if(best.id<2)axis(best.id,0,0);fire(best,true);v.invalidate();return true;
     }
     private boolean bodyEditEvent(MotionEvent e){int a=e.getActionMasked(),idx=e.getActionIndex(),pid=e.getPointerId(idx);if(a==MotionEvent.ACTION_CANCEL){activePointer=-1;resizePointer=-1;return true;}if(a==MotionEvent.ACTION_MOVE){int j=e.findPointerIndex(activePointer);if(j<0||selected<0)return true;float x=e.getX(j)*1858/v.getWidth(),y=e.getY(j)*838/v.getHeight();if(resizePointer==activePointer){float d=(float)Math.hypot(x-bodyX(selected),y-bodyY(selected));float value=Math.max(.55f,Math.min(1.8f,d/Math.max(1,bodyRadius(selected))));v.prefs.edit().putFloat("bodySize_"+selected,value).apply();}else{float r=bodyRadiusScaled(selected);v.prefs.edit().putFloat("bodyX_"+selected,Math.max(r,Math.min(1858-r,x))).putFloat("bodyY_"+selected,Math.max(r,Math.min(838-r,y))).apply();}v.invalidate();return true;}if(a==MotionEvent.ACTION_UP||a==MotionEvent.ACTION_POINTER_UP){if(activePointer==pid){activePointer=-1;resizePointer=-1;v.toast("机身按键布局已保存");return true;}return false;}if(a!=MotionEvent.ACTION_DOWN&&a!=MotionEvent.ACTION_POINTER_DOWN)return true;float x=e.getX(idx)*1858/v.getWidth(),y=e.getY(idx)*838/v.getHeight();if(x>=1300&&x<=1456&&y>=108&&y<=165){reset();bodyEditMode(false);return true;}selected=PadGeometry.bodyHit(x,y,bodyGeometry());if(selected<0)return false;float r=bodyRadiusScaled(selected);if(Math.hypot(x-bodyX(selected),y-bodyY(selected))>r*.58f){resizePointer=pid;}else resizePointer=-1;activePointer=pid;return true;
     }
@@ -240,9 +250,15 @@ final class Pad {
 
 
     }
-    private void dispatchDpad(int id,boolean down){if(down)v.keyPulse();if(v.inputListener!=null)v.inputListener.button(id,down);else if(down)v.padAction(keys[id].code);}
+    private void dispatchDpad(int id,boolean down){
+        if(down)v.keyPulse();
+        if(!v.emulationOverlay && v.page.equals("files"))v.navigation.key(keys[id].code,down);
+        else if(v.inputListener!=null)v.inputListener.button(id,down);
+        else if(down)v.padAction(keys[id].code);
+        v.invalidate();
+    }
     private void updateDpadPointer(int pointer,java.util.Set<Integer> desired){java.util.Set<Integer> old=dpadPointers.get(pointer);if(old==null)old=java.util.Collections.emptySet();for(int id:old)if(!desired.contains(id)){int n=--dpadDirectionRefs[id];if(n<=0){dpadDirectionRefs[id]=0;dispatchDpad(id,false);}}for(int id:desired)if(!old.contains(id)){if(dpadDirectionRefs[id]++==0)dispatchDpad(id,true);}dpadPointers.put(pointer,new java.util.HashSet<>(desired));}
-    private boolean dpadActive(int pointer){return dpadPointers.containsKey(pointer);}
+    boolean dpadActive(int pointer){return dpadPointers.containsKey(pointer);}
     private void releaseDpadPointer(int pointer){if(!dpadPointers.containsKey(pointer))return;updateDpadPointer(pointer,java.util.Collections.emptySet());dpadPointers.remove(pointer);}
     private void releaseAllDpadPointers(){for(int pointer:new java.util.ArrayList<>(dpadPointers.keySet()))releaseDpadPointer(pointer);}
          private java.util.Set<Integer> directionAt(float x,float y,boolean body){

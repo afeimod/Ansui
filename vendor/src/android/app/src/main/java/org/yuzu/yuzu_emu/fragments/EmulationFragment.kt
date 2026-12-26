@@ -107,7 +107,6 @@ import org.yuzu.yuzu_emu.utils.collect
 import org.yuzu.yuzu_emu.utils.CustomSettingsHandler
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.FileOutputStream
 import java.nio.ByteBuffer
 import kotlin.coroutines.resume
 import kotlin.coroutines.suspendCoroutine
@@ -132,7 +131,8 @@ class EmulationFragment : Fragment(), SurfaceHolder.Callback {
     private var overlayHiddenByPhysicalController = false
 
     private var _binding: FragmentEmulationBinding? = null
-    private var ansuiOverlay: com.ansui.launcher.EdenControllerView? = null
+    internal var ansuiOverlay: com.ansui.launcher.EdenControllerView? = null
+        private set
     private var ansuiBootLoading = false
     private val ansuiMode: Boolean get() = activity?.intent?.getBooleanExtra("ansuiController", false) == true
 
@@ -795,7 +795,11 @@ class EmulationFragment : Fragment(), SurfaceHolder.Callback {
             binding.inGameMenu.menu.findItem(R.id.menu_overlay_controls)?.isVisible = false
             binding.drawerLayout.setDrawerLockMode(DrawerLayout.LOCK_MODE_LOCKED_CLOSED)
             ansuiOverlay = com.ansui.launcher.EdenControllerView(requireContext(), binding.surfaceEmulation) { action ->
-                when (action) {
+                when (action.substringBefore(':')) {
+                    "capture" -> captureAnsuiGameScreenshot()
+                    "continue" -> if (this::emulationState.isInitialized && emulationState.isPaused) {
+                        resumeEmulationFromUi()
+                    }
                     "pause" -> if (this::emulationState.isInitialized) {
                         if (emulationState.isPaused) resumeEmulationFromUi() else pauseEmulationAndCaptureFrame()
                     }
@@ -2141,49 +2145,9 @@ class EmulationFragment : Fragment(), SurfaceHolder.Callback {
         }
     }
 
-    fun captureAnsuiGameScreenshot() {
-        val surface = _binding?.surfaceEmulation
-        val target = surface?.holder?.surface
-        if (surface == null || !surface.isShown || target == null || !target.isValid) {
-            Log.warning("[Ansui] Capture key pressed but game Surface is not ready")
-            Toast.makeText(requireContext(), "游戏画面尚未就绪，暂时无法截图", Toast.LENGTH_SHORT).show()
-            return
-        }
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
-            consoleCaptureUnavailable()
-            return
-        }
-        runCatching {
-            val width = surface.width
-            val height = surface.height
-            require(width > 0 && height > 0) { "游戏画面尺寸无效" }
-            val output = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-            android.view.PixelCopy.request(target, output, { result ->
-                if (result == android.view.PixelCopy.SUCCESS) {
-                    viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
-                        val dir = File(requireContext().filesDir, "screenshots")
-                        if (!dir.exists()) dir.mkdirs()
-                        val file = File(dir, "Screenshot-${System.currentTimeMillis()}.png")
-                        FileOutputStream(file).use { stream -> output.compress(Bitmap.CompressFormat.PNG, 100, stream) }
-                        output.recycle()
-                        withContext(Dispatchers.Main) {
-                            Toast.makeText(requireContext(), "游戏截图已保存到相册", Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                } else {
-                    output.recycle()
-                    Log.error("[Ansui] PixelCopy screenshot failed with result $result")
-                    Toast.makeText(requireContext(), "游戏截图失败 ($result)", Toast.LENGTH_SHORT).show()
-                }
-            }, Handler(Looper.getMainLooper()))
-        }.onFailure {
-            Log.error("[Ansui] Screenshot request failed: ${it.message}")
-            Toast.makeText(requireContext(), "截图请求失败：${it.message ?: "未知错误"}", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    private fun consoleCaptureUnavailable() {
-        Toast.makeText(requireContext(), "此设备不支持游戏截图", Toast.LENGTH_SHORT).show()
+    private fun captureAnsuiGameScreenshot() {
+        val display = _binding?.surfaceEmulation ?: return
+        com.ansui.launcher.GameScreenshot.capture(requireActivity(), display)
     }
 
     private fun updateScreenLayout() {

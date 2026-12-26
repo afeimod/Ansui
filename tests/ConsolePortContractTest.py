@@ -7,11 +7,14 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class ConsolePortContractTest(unittest.TestCase):
     def test_native_java_symbols_keep_upstream_package_contract(self):
-        java = ROOT / "app/src/main/java/com/ansui/launcher/console/jni"
+        java = ROOT / "console-core/src/main/java/com/nesstation/app/core/jni"
         cpp = ROOT / "console-core/src/main/cpp"
         classes = {"GbaNative": "gba_bridge.cpp", "NesNative": "bridge.cpp", "SnesNative": "snes_bridge.cpp", "GenesisNative": "genesis_bridge.cpp", "PceNative": "pce_bridge.cpp"}
         for cls, source in classes.items():
-            wrapper = next(java.glob(cls + ".java"))
+            wrapper = java / (cls + ".java")
+            for module in ("app", "vendor/src/android/app"):
+                self.assertFalse(list((ROOT / module / "src/main/java").rglob(wrapper.name)),
+                                 f"Duplicate {cls} would break R8")
             text = wrapper.read_text()
             package = re.search(r"package\s+([\w.]+);", text).group(1)
             symbols = re.findall(r"Java_([\w_]+)_" + cls + r"_", (cpp / source).read_text())

@@ -8,6 +8,8 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.view.InputDevice
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.animation.LinearInterpolator
@@ -28,7 +30,15 @@ class EdenControllerView(context: Context, private val surface: View, private va
     private var bootLoading = false
     private var bootPhase = 0f
     private var bootAnimator: ValueAnimator? = null
+    private var menuIndex = 0
+    private var menuTap = false
     private var menuPage = "menu"
+        set(value) {
+            navigation.stop()
+            menuIndex = if (value in listOf("info", "network", "bluetooth")) 2 else 0
+            field = value
+        }
+    private val menuKeys = mutableSetOf<Int>()
     private var layoutEditAlphaPointer = -1
     private var layoutEditSizePointer = -1
     private var layoutEditAlpha = 1f
@@ -67,17 +77,81 @@ class EdenControllerView(context: Context, private val surface: View, private va
         }
     }
 
+    private fun closeMenu() {
+        navigation.stop()
+        menuOpen = false
+        invalidate()
+    }
+
+    override fun navigateDirection(code: Int) {
+        if (!menuOpen || menuPage in listOf("info", "bluetooth", "network")) return
+        val step = if (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1
+        if (menuPage == "opacity" && menuIndex == 0 &&
+            (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT)) {
+            val selected = pad.selected
+            if (selected < 0) return
+            val value = if (pad.noBody()) pad.controlOpacity(selected) else pad.bodyOpacity(selected)
+            setOpacity(value + step * .05f)
+        } else {
+            menuIndex = (menuIndex + step).coerceIn(0, menuRows().lastIndex)
+        }
+        invalidate()
+    }
+
+    private fun menuButton(code: Int, down: Boolean) {
+        when (code) {
+            in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_RIGHT -> navigation.key(code, down)
+            KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_CENTER,
+            KeyEvent.KEYCODE_A -> if (down) activateMenuRow(menuIndex)
+            KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_B -> if (down) handleBack()
+        }
+    }
+
+    fun handleMenuKey(event: KeyEvent): Boolean {
+        val code = event.keyCode
+        val home = code == KeyEvent.KEYCODE_BUTTON_MODE || code == KeyEvent.KEYCODE_HOME
+        val capture = code == KeyEvent.KEYCODE_SYSRQ
+        if (event.action == KeyEvent.ACTION_UP) {
+            if (!menuKeys.remove(code)) return false
+            if (menuOpen) menuButton(code, false)
+            return true
+        }
+        if (event.repeatCount > 0) return code in menuKeys
+        if (!home && !capture && (!menuOpen || !(KeyEvent.isGamepadButton(code) ||
+                code in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_CENTER ||
+                code in listOf(KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_B)))) return false
+        when {
+            capture -> onMenuAction("capture")
+            home -> if (menuOpen) closeMenu() else { releaseAll(); showMenu("menu") }
+            else -> menuButton(code, true)
+        }
+        menuKeys.add(code)
+        return true
+    }
+
+    fun handleMenuMotion(event: MotionEvent): Boolean {
+        if (!menuOpen || !event.isFromSource(InputDevice.SOURCE_JOYSTICK)) return false
+        navigation.motion(event)
+        return true
+    }
+
     override fun button(control: Int, down: Boolean) {
-        if (control !in controls.indices || !NativeLibrary.isRunning()) return
+        if (control !in controls.indices) return
         if (control == 11) {
-            if (down) post { releaseAll(); onMenuAction("capture") }
+            if (down) onMenuAction("capture")
             return
         }
         if (control == 15) {
-            // Open on release so the same tap's ACTION_UP cannot be mistaken for a menu tap.
-            if (!down) post { releaseAll(); showMenu("menu") }
+            if (!down) post {
+                if (menuOpen) closeMenu() else { releaseAll(); showMenu("menu") }
+            }
             return
         }
+        if (menuOpen) {
+            menuButton(PadGeometry.CODES[control], down)
+            return
+        }
+        if (!NativeLibrary.isRunning()) return
         val button = controls[control]
         if (down) {
             ensurePlayerReady()
@@ -92,6 +166,10 @@ class EdenControllerView(context: Context, private val surface: View, private va
     }
 
     override fun axis(stick: Int, x: Float, y: Float) {
+        if (menuOpen) {
+            if (stick == 0) navigation.axis(x, y)
+            return
+        }
         if (!NativeLibrary.isRunning() || stick !in 0..1) return
         if (x != 0f || y != 0f) ensurePlayerReady()
         val player = port()
@@ -111,7 +189,11 @@ class EdenControllerView(context: Context, private val surface: View, private va
             return true
         }
         if (!menuOpen) return false
-        if (menuPage != "menu") menuPage = "menu" else menuOpen = false
+        when (menuPage) {
+            "menu" -> closeMenu()
+            "opacity" -> menuPage = "overlay"
+            else -> menuPage = "menu"
+        }
         invalidate()
         return true
     }
@@ -127,18 +209,16 @@ class EdenControllerView(context: Context, private val surface: View, private va
         prefs.edit().putBoolean("controllerless", controllerless).putBoolean("layoutEdit", true).apply()
         pad.editMode = controllerless
         pad.bodyEditMode = !controllerless
-        menuOpen = false
-        invalidate()
+        closeMenu()
     }
 
     fun showSettingsPageForUser() {
-        menuPage = "settings"
-        menuOpen = true
-        invalidate()
+        showMenu("settings")
     }
 
     fun setDriverOptions(options: List<String>) {
         settingsOptions = options.take(6) + listOf("安装自定义驱动 ZIP", "使用系统默认驱动", "返回游戏菜单")
+        if (menuPage == "settings") menuIndex = menuIndex.coerceAtMost(settingsOptions.lastIndex)
         invalidate()
     }
 
@@ -193,6 +273,16 @@ class EdenControllerView(context: Context, private val surface: View, private va
         canvas.restore()
     }
 
+    private fun menuRows() = when (menuPage) {
+        "info" -> listOf("游戏运行中", "操作与状态显示在机身屏幕内", "返回菜单")
+        "bluetooth" -> listOf("蓝牙状态由设备提供", "此页面仅在机身屏幕显示", "返回菜单")
+        "network" -> listOf("网络连接状态由设备提供", "此页面仅在机身屏幕显示", "返回菜单")
+        "overlay" -> listOf("编辑机身按键布局", "编辑无机身按键布局", "调整选中按键透明度", "返回游戏菜单")
+        "opacity" -> listOf("拖动/点按此条设置选中按键透明度", "返回按键菜单")
+        "settings" -> settingsOptions
+        else -> menuItems
+    }
+
     private fun showMenu(page: String) {
         menuOpen = true
         menuPage = page
@@ -225,25 +315,17 @@ class EdenControllerView(context: Context, private val surface: View, private va
         menuPaint.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
         menuPaint.textAlign = Paint.Align.LEFT
         menuPaint.textSize = (bounds.height() * .029f).coerceIn(13f, 22f)
-        val rows = when(menuPage) {
-            "info" -> listOf("游戏运行中", "操作与状态显示在机身屏幕内", "返回菜单")
-            "bluetooth" -> listOf("蓝牙状态由设备提供", "此页面仅在机身屏幕显示", "返回菜单")
-            "network" -> listOf("网络连接状态由设备提供", "此页面仅在机身屏幕显示", "返回菜单")
-            "overlay" -> listOf("编辑机身按键布局", "编辑无机身按键布局", "调整选中按键透明度", "返回游戏菜单")
-            "opacity" -> listOf("拖动/点按此条设置选中按键透明度", "返回按键菜单")
-            "settings" -> settingsOptions
-            else -> menuItems
-        }
+        val rows = menuRows()
         val rowAreaTop = panel.top + 58f
         val rowAreaBottom = panel.bottom - 55f
         val rowH = (rowAreaBottom - rowAreaTop) / rows.size
         rows.forEachIndexed { index, label ->
             val top = rowAreaTop + index * rowH
-            if (index == 0 && menuPage == "menu") {
+            if (index == menuIndex) {
                 menuPaint.color = 0xff273644.toInt()
                 canvas.drawRoundRect(RectF(panel.left + 12f, top, panel.right - 12f, top + rowH - 4f), 8f, 8f, menuPaint)
             }
-            menuPaint.color = if (index == 0 && menuPage == "menu") 0xffa8ed52.toInt() else Color.WHITE
+            menuPaint.color = if (index == menuIndex) 0xffa8ed52.toInt() else Color.WHITE
             canvas.drawText(label, panel.left + 24f, top + rowH * .62f, menuPaint)
             if (menuPage == "opacity" && index == 0) {
                 val selected = pad.selected
@@ -260,7 +342,7 @@ class EdenControllerView(context: Context, private val surface: View, private va
             }
         }
         menuPaint.color = 0xffc4cbd1.toInt(); menuPaint.textSize = (bounds.height() * .018f).coerceIn(10f, 15f)
-        canvas.drawText("触摸选项 · 点击屏幕外侧返回", panel.left + 20f, panel.bottom - 16f, menuPaint)
+        canvas.drawText("方向键选择 · A 确定 · B 返回", panel.left + 20f, panel.bottom - 16f, menuPaint)
         canvas.restoreToCount(save)
     }
 
@@ -272,11 +354,23 @@ class EdenControllerView(context: Context, private val surface: View, private va
         val panel = RectF(bounds.width() * .025f, bounds.height() * .025f,
             bounds.width() * .975f, bounds.height() * .975f)
         if (localX < panel.left || localX > panel.right || localY < panel.top || localY > panel.bottom) { handleBack(); return true }
-        val rows = when(menuPage) { "settings" -> settingsOptions.size; "overlay" -> 4; "opacity" -> 2; "info", "bluetooth", "network" -> 3; else -> menuItems.size }
+        val rows = menuRows().size
         val rowAreaTop = panel.top + 58f
         val rowAreaBottom = panel.bottom - 55f
         val rowH = (rowAreaBottom - rowAreaTop) / rows
-        val index = ((localY - rowAreaTop) / rowH).toInt().coerceIn(0, rows - 1)
+        if (localY < rowAreaTop || localY >= rowAreaBottom) return true
+        menuIndex = ((localY - rowAreaTop) / rowH).toInt().coerceIn(0, rows - 1)
+        val fraction = (localX - panel.left - panel.width() * .25f) / (panel.width() * .63f)
+        activateMenuRow(menuIndex, fraction)
+        return true
+    }
+
+    private fun setOpacity(value: Float) {
+        if (pad.noBody()) pad.setControlOpacity(pad.selected, value)
+        else pad.setBodyOpacity(pad.selected, value)
+    }
+
+    private fun activateMenuRow(index: Int, fraction: Float? = null) {
         when (menuPage) {
             "info", "bluetooth", "network" -> menuPage = "menu"
             "overlay" -> {
@@ -291,8 +385,7 @@ class EdenControllerView(context: Context, private val surface: View, private va
                 if (index == 1) menuPage = "overlay" else {
                     val selected = pad.selected
                     if (selected >= 0) {
-                        val fraction = ((localX - panel.left) / panel.width()).coerceIn(.1f, 1f)
-                        if (pad.noBody()) pad.setControlOpacity(selected, fraction) else pad.setBodyOpacity(selected, fraction)
+                        if (fraction != null) setOpacity(fraction)
                     } else android.widget.Toast.makeText(context, "请先选中要调整的按键", android.widget.Toast.LENGTH_SHORT).show()
                 }
             }
@@ -306,18 +399,17 @@ class EdenControllerView(context: Context, private val surface: View, private va
                 }
             }
             else -> when(index) {
-                0 -> { menuOpen = false; onMenuAction("continue") }
+                0 -> { closeMenu(); onMenuAction("continue") }
                 1 -> onMenuAction("pause")
                 2 -> menuPage = "info"
                 3 -> menuPage = "bluetooth"
                 4 -> menuPage = "network"
                 5 -> menuPage = "overlay"
                 6 -> onMenuAction("settings")
-                7 -> { menuOpen = false; onMenuAction("exit") }
+                7 -> { closeMenu(); onMenuAction("exit") }
             }
         }
         invalidate()
-        return true
     }
 
     private fun screenRectInOverlay(): RectF {
@@ -383,7 +475,14 @@ class EdenControllerView(context: Context, private val surface: View, private va
         }
         val bounds = screenRectInOverlay()
         if (menuOpen) {
-            if (event.actionMasked == MotionEvent.ACTION_UP) handleMenuTouch(event.x, event.y)
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                menuTap = bounds.contains(event.x, event.y) && !(pad.noBody() && pad.event(event))
+                if (!menuTap && !pad.noBody()) pad.event(event)
+            } else if (!menuTap) {
+                pad.event(event)
+            } else if (event.actionMasked == MotionEvent.ACTION_UP) {
+                handleMenuTouch(event.x, event.y)
+            }
             return true
         }
         // DrawerLayout's handset edge is ignored; detect gestures on the inner screen only.
@@ -454,6 +553,8 @@ class EdenControllerView(context: Context, private val surface: View, private va
     }
 
     fun releaseAll() {
+        menuKeys.clear()
+        menuTap = false
         resetGameInput()
         if (NativeLibrary.isRunning()) {
             pressed.toMap().forEach { (control, player) ->

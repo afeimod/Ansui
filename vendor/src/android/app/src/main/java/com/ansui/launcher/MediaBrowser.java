@@ -134,6 +134,8 @@ public final class MediaBrowser {
     private File fileOverwrite;
     private File fileLocation;
     private int fileGeneration;
+    private static final float LIST_TOP=222, LIST_BOTTOM=567, ROW_HEIGHT=70;
+    private static final float LIST_HEIGHT=LIST_BOTTOM-LIST_TOP;
     private float fileScrollOffset,fileTouchStartY,fileTouchLastY;
     private boolean fileTouchDragging;
     private String fileStatus = "";
@@ -198,10 +200,11 @@ public final class MediaBrowser {
         final int generation=++fileGeneration;
         final File location=directory==null?null:canonical(directory);
         fileLocation=location; fileOverwrite=null;
-        if(resetPage)fileScrollOffset=0;
+        v.navigation.stop();
+        if(resetPage){fileScrollOffset=0;v.focus="fileUp";}
         fileStatus=location==null?"选择一个存储位置。":"正在读取文件夹…";
         fileEntries.clear(); v.invalidate();
-        if(location==null){fileEntries.addAll(fileRoots);return;}
+        if(location==null){fileEntries.addAll(fileRoots);focusLoadedFiles(resetPage);return;}
         workers.execute(() -> {
             List<FileEntry> result=new ArrayList<>(); String message="";
             try {
@@ -219,7 +222,7 @@ public final class MediaBrowser {
             main.post(()->{
                 if(generation!=fileGeneration||!v.page.equals("files"))return;
                 fileEntries.clear();fileEntries.addAll(result);fileStatus=finalMessage;
-                fileScrollOffset=Math.max(0,Math.min(fileScrollOffset,Math.max(0,result.size()*70f-350f)));
+                focusLoadedFiles(resetPage);
                 v.invalidate();
             });
         });
@@ -383,7 +386,80 @@ public final class MediaBrowser {
         return android.text.TextUtils.ellipsize(text,paint,width,android.text.TextUtils.TruncateAt.END).toString();
     }
 
-    boolean filesTouch(float x,float y,int action){if(!v.page.equals("files"))return false;if(action==android.view.MotionEvent.ACTION_DOWN){fileTouchStartY=fileTouchLastY=y;fileTouchDragging=false;return false;}if(action==android.view.MotionEvent.ACTION_MOVE){if(fileTouchStartY>=222&&fileTouchStartY<=567&&Math.abs(y-fileTouchStartY)>8)fileTouchDragging=true;if(fileTouchDragging){float max=Math.max(0,fileEntries.size()*70f-345f);fileScrollOffset=Math.max(0,Math.min(max,fileScrollOffset+fileTouchLastY-y));fileTouchLastY=y;v.invalidate();return true;}return false;}if(action==android.view.MotionEvent.ACTION_UP||action==android.view.MotionEvent.ACTION_CANCEL){boolean dragged=fileTouchDragging;fileTouchDragging=false;return dragged;}return fileTouchDragging;}
+    private float maxFileScroll() {
+        return Math.max(0, fileEntries.size()*ROW_HEIGHT-LIST_HEIGHT);
+    }
+
+    private int focusedEntry() {
+        return v.focus.startsWith("fileEntry") ? Integer.parseInt(v.focus.substring(9)) : -1;
+    }
+
+    private void focusLoadedFiles(boolean resetPage) {
+        fileScrollOffset=Math.min(fileScrollOffset,maxFileScroll());
+        if (fileEntries.isEmpty()) {
+            v.focus=fileDirectoriesOnly ? "fileChooseFolder" : "fileUp";
+        } else if (resetPage || focusedEntry()>=fileEntries.size()) {
+            focusEntry(0);
+        }
+    }
+
+    private void focusEntry(int index) {
+        v.focus="fileEntry"+index;
+        float top=index*ROW_HEIGHT;
+        fileScrollOffset=Math.max(top+ROW_HEIGHT-LIST_HEIGHT,Math.min(top,fileScrollOffset));
+    }
+
+    // Only the visible rows have hit rectangles. Walk the directory itself before redrawing.
+    boolean moveFiles(int dx,int dy) {
+        if (fileOverwrite!=null || fileEntries.isEmpty()) return false;
+        int index=focusedEntry();
+        if (index>=0) {
+            if (dx!=0 || (index==0 && dy<0)) {
+                v.focus=dx<0 ? "fileUp" : fileDirectoriesOnly ? "fileChooseFolder" :
+                    fileMultiple ? "fileChooseMultiple" : fileCreateName!=null ? "fileSave" : "fileUp";
+            } else if (index+dy<fileEntries.size()) {
+                focusEntry(index+dy);
+            } else if (!hasFileAccess()) v.focus="fileGrant";
+        } else if (v.focus.equals("fileGrant")) {
+            if (dy<0) focusEntry(fileEntries.size()-1);
+        } else if (dy>0) {
+            focusEntry((int)Math.ceil(fileScrollOffset/ROW_HEIGHT));
+        } else return false;
+        v.invalidate();
+        return true;
+    }
+
+    boolean confirmFileEntry() {
+        int index=focusedEntry();
+        if (index<0 || fileOverwrite!=null) return false;
+        if (index<fileEntries.size()) {
+            v.sounds.play("confirm");
+            openFileEntry(fileEntries.get(index));
+        }
+        return true;
+    }
+
+    boolean filesTouch(float x,float y,int action) {
+        if (!v.page.equals("files") || fileOverwrite!=null) return false;
+        if (action==MotionEvent.ACTION_DOWN) {
+            fileTouchStartY=fileTouchLastY=y;
+            fileTouchDragging=false;
+        } else if (action==MotionEvent.ACTION_MOVE) {
+            if (fileTouchStartY>=LIST_TOP && fileTouchStartY<=LIST_BOTTOM && Math.abs(y-fileTouchStartY)>8)
+                fileTouchDragging=true;
+            if (fileTouchDragging) {
+                fileScrollOffset=Math.max(0,Math.min(maxFileScroll(),fileScrollOffset+fileTouchLastY-y));
+                fileTouchLastY=y;
+                if (!fileEntries.isEmpty()) v.focus="fileEntry"+(int)Math.ceil(fileScrollOffset/ROW_HEIGHT);
+                v.invalidate();
+            }
+        } else if (action==MotionEvent.ACTION_UP || action==MotionEvent.ACTION_CANCEL) {
+            boolean dragged=fileTouchDragging;
+            fileTouchDragging=false;
+            return dragged;
+        }
+        return fileTouchDragging;
+    }
 
     public void drawFiles() {
         v.header(fileCreateName!=null?"保存文件":fileDirectoriesOnly?"选择文件夹":fileMultiple?"选择多个文件":"内置文件管理器");v.footer(true);
@@ -409,21 +485,21 @@ public final class MediaBrowser {
         else if(fileMultiple)v.button("fileChooseMultiple","确定（"+selectedFiles.size()+"）",775,102,250,48,this::confirmMultipleFiles);
         v.text(fileLocation==null?"设备存储位置":fitFileText(fileLocation.getAbsolutePath(),1150,19),65,180,19,v.ink(),false);
         if(!fileStatus.isEmpty())v.text(fitFileText(fileStatus,1150,18),640,211,18,v.ink(),true);
-        final float listTop=222,listBottom=567,listHeight=listBottom-listTop;
-        final float maxScroll=Math.max(0,fileEntries.size()*70f-listHeight);
+        final float listTop=LIST_TOP,listBottom=LIST_BOTTOM,listHeight=LIST_HEIGHT;
+        final float maxScroll=maxFileScroll();
         fileScrollOffset=Math.max(0,Math.min(fileScrollOffset,maxScroll));
         v.c.save();v.c.clipRect(55,listTop,1225,listBottom);v.hitClip=new android.graphics.RectF(55,listTop,1225,listBottom);
-        int first=(int)(fileScrollOffset/70f);float rowOffset=-(fileScrollOffset-first*70f);
-        int visibleRows=(int)Math.ceil(listHeight/70f)+1;
+        int first=(int)(fileScrollOffset/ROW_HEIGHT);float rowOffset=-(fileScrollOffset-first*ROW_HEIGHT);
+        int visibleRows=(int)Math.ceil(listHeight/ROW_HEIGHT)+1;
         for(int i=0;i<visibleRows;i++){
             int index=first+i;if(index>=fileEntries.size())break;FileEntry entry=fileEntries.get(index);
-            float rowY=listTop+rowOffset+i*70f;
+            float rowY=listTop+rowOffset+i*ROW_HEIGHT;
             String label=(entry.directory?"[目录]  ":selectedFiles.contains(entry.file)?"[已选]  ":"[文件]  ")+fitFileText(entry.name,880,26);
             String action=entry.directory?"打开":fileCreateName!=null?"使用名称":fileMultiple?(selectedFiles.contains(entry.file)?"取消选择":"选择"):"选择";
             v.row("fileEntry"+index,label,action,65,rowY,1140,()->openFileEntry(entry));
         }
         v.hitClip=null;v.c.restore();
-        if(maxScroll>0){float trackTop=listTop,trackHeight=listHeight;float thumbHeight=Math.max(38,trackHeight*trackHeight/(fileEntries.size()*70f));float thumbY=trackTop+(trackHeight-thumbHeight)*(fileScrollOffset/maxScroll);v.fill(1210,trackTop,1218,trackTop+trackHeight,0x33777777);v.fill(1208,thumbY,1220,thumbY+thumbHeight,0xff6a9dd1);}
+        if(maxScroll>0){float trackTop=listTop,trackHeight=listHeight;float thumbHeight=Math.max(38,trackHeight*trackHeight/(fileEntries.size()*ROW_HEIGHT));float thumbY=trackTop+(trackHeight-thumbHeight)*(fileScrollOffset/maxScroll);v.fill(1210,trackTop,1218,trackTop+trackHeight,0x33777777);v.fill(1208,thumbY,1220,thumbY+thumbHeight,0xff6a9dd1);}
         if(!hasFileAccess())v.button("fileGrant","授权访问设备文件",55,588,275,42,this::requestFileAccess);
     }
 

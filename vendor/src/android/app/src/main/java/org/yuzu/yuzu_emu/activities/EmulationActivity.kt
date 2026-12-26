@@ -466,17 +466,18 @@ open class EmulationActivity : com.ansui.launcher.MainActivity(), SensorEventLis
         }
     }
 
+    private fun activeAnsuiOverlay(): com.ansui.launcher.EdenControllerView? {
+        val host = supportFragmentManager.findFragmentById(R.id.fragment_container) as? NavHostFragment
+        val fragment = host?.childFragmentManager?.primaryNavigationFragment as? EmulationFragment
+        return fragment?.ansuiOverlay
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (this is com.ansui.launcher.AnsuiEdenActivity) {
             console?.hardwarePulse(event)
             if (!ansuiEmulationActive) return super.dispatchKeyEvent(event)
         }
-        if (ansuiEmulationActive && event.keyCode == KeyEvent.KEYCODE_SYSRQ && event.action == KeyEvent.ACTION_DOWN) {
-            val host = supportFragmentManager.findFragmentById(R.id.fragment_container) as? NavHostFragment
-            val fragment = host?.childFragmentManager?.fragments?.firstOrNull() as? EmulationFragment
-            fragment?.captureAnsuiGameScreenshot()
-            return true
-        }
+        if (ansuiEmulationActive && activeAnsuiOverlay()?.handleMenuKey(event) == true) return true
 
         if (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP ||
             event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
@@ -507,6 +508,7 @@ open class EmulationActivity : com.ansui.launcher.MainActivity(), SensorEventLis
     }
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        if (ansuiEmulationActive && activeAnsuiOverlay()?.handleMenuMotion(event) == true) return true
         if (this is com.ansui.launcher.AnsuiEdenActivity && !ansuiEmulationActive) {
             return super.dispatchGenericMotionEvent(event)
         }

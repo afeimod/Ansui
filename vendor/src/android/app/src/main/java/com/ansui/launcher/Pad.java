@@ -172,7 +172,19 @@ final class Pad {
     void reloadLayout(){for(Key k:keys)centerDefault(k);v.invalidate();}
     void resetLayout(){android.content.SharedPreferences.Editor e=v.prefs.edit();for(Key k:keys){k.x=DEFAULT[k.id][0];k.y=DEFAULT[k.id][1];e.remove("padX_"+k.id).remove("padY_"+k.id).remove("bodyX_"+k.id).remove("bodyY_"+k.id).remove("bodySize_"+k.id).remove("padSize_"+k.id);}e.putBoolean("bodyLayoutEdit",false).putBoolean("layoutEdit",false).apply();bodyEditMode=false;editMode=false;v.toast("按键布局已恢复默认");v.invalidate();}
     void axis(int index,float x,float y){Key k=keys[index];k.tx=26*x;k.ty=26*y;k.pulse=SystemClock.uptimeMillis()+90;if(v.inputListener!=null)v.inputListener.axis(index,Math.max(-1,Math.min(1,x)),Math.max(-1,Math.min(1,y)));v.invalidate();}
-    private void fire(Key k,boolean down){if(k.id<2&&!k.stickClicked)return;if(down)v.keyPulse();if(v.inputListener!=null)v.inputListener.button(k.id,down);else if(down)v.padAction(k.code);}
+    private void fire(Key k,boolean down){
+        if(k.id<2&&!k.stickClicked)return;
+        if(down)v.keyPulse();
+        if(!v.emulationOverlay && k.code==KEYCODE_SYSRQ){
+            if(down)v.screenshot();
+            return;
+        }
+        if(!v.emulationOverlay && v.page.equals("files")){
+            if(k.id>=2&&k.id<=5)v.navigation.key(k.code,down);
+            else if(down)v.padAction(k.code);
+        }else if(v.inputListener!=null)v.inputListener.button(k.id,down);
+        else if(down)v.padAction(k.code);
+    }
     private void updateAnalogDirection(Key k,int next){if(k.dir==next)return;k.dir=next;k.repeat=SystemClock.uptimeMillis()+350;if(next!=0){v.keyPulse();if(v.inputListener==null)v.padAction(next);}}
     private void beginTouch(Key key,int pointer,float x,float y,float cx,float cy,float radius){
         key.pointer=pointer;key.touchStart=SystemClock.uptimeMillis();key.touchGeneration++;
@@ -189,7 +201,7 @@ final class Pad {
         if(key.maxTravel>10)key.centerCandidate=false;
     }
     void physical(int code,boolean down){for(Key k:keys)if(k.code==code){k.held=down;if(down)k.pulse=SystemClock.uptimeMillis()+95;}v.invalidate();}
-    void reset(){releaseAllDpadPointers();nextBrowserDpadHeartbeat=0;for(Key k:keys){if(k.pointer>=0)fire(k,false);k.pointer=-1;k.dir=0;k.tx=k.ty=0;k.held=k.stickClicked=k.centerCandidate=false;k.touchGeneration++;}if(v.inputListener!=null){v.inputListener.axis(0,0,0);v.inputListener.axis(1,0,0);}analogPointer=activePointer=-1;v.invalidate();}
+    void reset(){v.navigation.stop();releaseAllDpadPointers();nextBrowserDpadHeartbeat=0;for(Key k:keys){if(k.pointer>=0)fire(k,false);k.pointer=-1;k.dir=0;k.tx=k.ty=0;k.held=k.stickClicked=k.centerCandidate=false;k.touchGeneration++;}if(v.inputListener!=null){v.inputListener.axis(0,0,0);v.inputListener.axis(1,0,0);}analogPointer=activePointer=-1;v.invalidate();}
     float logicalX(MotionEvent e,int i){if(noBody()){float sx=v.getWidth()/1280f;return e.getX(i)/sx;}return (e.getX(i)-v.screenBounds().left)*1280/v.screenBounds().width();}
     float logicalY(MotionEvent e,int i){if(noBody()){float sy=v.getHeight()/720f;return e.getY(i)/sy;}return (e.getY(i)-v.screenBounds().top)*720/v.screenBounds().height();}
     boolean event(MotionEvent e){
@@ -240,7 +252,7 @@ final class Pad {
 
 
     }
-    private void dispatchDpad(int id,boolean down){if(down)v.keyPulse();if(v.inputListener!=null)v.inputListener.button(id,down);else if(down)v.padAction(keys[id].code);}
+    private void dispatchDpad(int id,boolean down){fire(keys[id],down);}
     private void updateDpadPointer(int pointer,java.util.Set<Integer> desired){java.util.Set<Integer> old=dpadPointers.get(pointer);if(old==null)old=java.util.Collections.emptySet();for(int id:old)if(!desired.contains(id)){int n=--dpadDirectionRefs[id];if(n<=0){dpadDirectionRefs[id]=0;dispatchDpad(id,false);}}for(int id:desired)if(!old.contains(id)){if(dpadDirectionRefs[id]++==0)dispatchDpad(id,true);}dpadPointers.put(pointer,new java.util.HashSet<>(desired));}
     private boolean dpadActive(int pointer){return dpadPointers.containsKey(pointer);}
     private void releaseDpadPointer(int pointer){if(!dpadPointers.containsKey(pointer))return;updateDpadPointer(pointer,java.util.Collections.emptySet());dpadPointers.remove(pointer);}

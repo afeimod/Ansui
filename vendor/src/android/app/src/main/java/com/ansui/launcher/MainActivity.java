@@ -193,7 +193,31 @@ public void axis(int stick,float x,float y){
     @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(!focus&&browserVisible()){resetBrowserAxes();browserHost.releaseInputForWindowFocusLoss();}if(focus)getWindow().getDecorView().setSystemUiVisibility(5894);}
     @Override protected void onPause(){if(browserVisible()){browserHost.onPause();com.linbox.core.input.gamepad.GamepadController.INSTANCE.releaseAll();}if(consoleSession!=null)consoleSession.pause();if(console!=null){console.pad.reset();if(console.wallpaper!=null)console.wallpaper.pause();}super.onPause();}
     @Override protected void onDestroy(){closeBrowser();BrowserPickerBridge.clear();exitSmallConsoleGame();if(console!=null){if(console.wallpaper!=null)console.wallpaper.release();if(console.mediaBrowser!=null)console.mediaBrowser.release();if(console.lockScreen!=null)console.lockScreen.release();if(console.sounds!=null)console.sounds.release();}super.onDestroy();}
-    @Override public boolean dispatchKeyEvent(KeyEvent event){if(browserVisible()){int key=event.getKeyCode();if(key==KeyEvent.KEYCODE_BUTTON_MODE||key==KeyEvent.KEYCODE_HOME){if(event.getAction()==KeyEvent.ACTION_DOWN&&event.getRepeatCount()==0)browserHost.showBrowserMenu();return true;}if(browserHost.dispatchKey(event))return true;}return super.dispatchKeyEvent(event);}
+    boolean captureGameIfVisible(){
+        if(browserVisible())GameScreenshot.capture(this,browserHost);
+        else if(isSmallConsoleGame())GameScreenshot.capture(this,consoleGlView);
+        else return false;
+        return true;
+    }
+    @Override public boolean dispatchKeyEvent(KeyEvent event){
+        int key=event.getKeyCode();
+        if(console!=null && !getIntent().getBooleanExtra("ansuiEmulationActive",false)){
+            boolean down=event.getAction()==KeyEvent.ACTION_DOWN;
+            if(key==KeyEvent.KEYCODE_SYSRQ){
+                if(down && event.getRepeatCount()==0)console.screenshot();
+                return true;
+            }
+            if(editor==null && console.page.equals("files")){
+                if(key>=KeyEvent.KEYCODE_DPAD_UP && key<=KeyEvent.KEYCODE_DPAD_RIGHT){
+                    console.pad.physical(key,down);
+                    if(!down || event.getRepeatCount()==0)console.navigation.key(key,down);
+                    return true;
+                }
+                if(down && event.getRepeatCount()>0 && (KeyEvent.isGamepadButton(key) ||
+                        key==KeyEvent.KEYCODE_ENTER || key==KeyEvent.KEYCODE_DPAD_CENTER))return true;
+            }
+        }
+        if(browserVisible()){if(key==KeyEvent.KEYCODE_BUTTON_MODE||key==KeyEvent.KEYCODE_HOME){if(event.getAction()==KeyEvent.ACTION_DOWN&&event.getRepeatCount()==0)browserHost.showBrowserMenu();return true;}if(browserHost.dispatchKey(event))return true;}return super.dispatchKeyEvent(event);}
     @Override public boolean onKeyUp(int key,KeyEvent event){if(browserVisible()&&browserHost.dispatchKey(event))return true;if(this instanceof org.yuzu.yuzu_emu.activities.EmulationActivity&&getIntent().getBooleanExtra("ansuiEmulationActive",false))return super.onKeyUp(key,event);if(consoleHardwareKey(key,false))return true;console.pad.physical(key,false);return super.onKeyUp(key,event);}
     boolean editing(){return editor!=null;}
     void onMediaChanged(){console.loadCovers();console.avatarIndex=prefs.getInt("avatar",-1);console.wallpaper.reload();console.invalidate();}
