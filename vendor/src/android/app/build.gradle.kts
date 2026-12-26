@@ -305,7 +305,7 @@ android {
         named("main") {
             // These JNI bridge classes are provided by :console-core. Keeping
             // the legacy app copies here puts the same classes into R8 twice.
-            java.exclude("com/ansui/launcher/console/jni/**")
+            java.filter.exclude("com/ansui/launcher/console/jni/**")
             java.srcDir("${edenDir}/externals/generated/sdl/java")
             kotlin.srcDir("${edenDir}/externals/generated/sdl/java")
         }
